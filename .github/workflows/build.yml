@@ -1,0 +1,21 @@
+name: SourcePawn build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  compile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify settings and storage
+        run: python -m unittest discover -s tests
+      - name: Download SourceMod compiler
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.12/sourcemod-latest-windows' -OutFile "$env:RUNNER_TEMP/sourcemod.zip"
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP/sourcemod.zip" -DestinationPath "$env:RUNNER_TEMP/sourcemod" -Force
+      - name: Compile plugin
+        shell: pwsh
+        run: ./build.ps1 -WarningsAsErrors -SourceModPath "$env:RUNNER_TEMP/sourcemod/addons/sourcemod"

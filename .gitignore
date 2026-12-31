@@ -1,0 +1,19 @@
+# SourcePawn build output
+/build/*.smx
+/build/*.smx.*
+/build/*.zip
+
+# Local IDE files and generated caches
+.vs/
+.idea/
+.vscode/
+*.tmp
+__pycache__/
+*.log
+Thumbs.db
+Desktop.ini
+
+# Local test server databases and crash logs
+*.sq3
+*.sq3-wal
+*.sq3-shm
