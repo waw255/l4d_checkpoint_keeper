@@ -44,6 +44,11 @@ bool TryRestoreCachedPlayer(int client, int matchId, const char[] steamid)
 	SavedPlayer player;
 	if (!g_ReconnectCache.GetArray(key, player, sizeof(player)))
 		return false;
+	if (!g_CvarReconnectCrossChapter.BoolValue && !StrEqual(player.map, g_CurrentMap, false))
+	{
+		DebugMessage("跳过重连玩家 %N 的上一章节内存快照，跨章节恢复已关闭。", client);
+		return false;
+	}
 	return ApplyReconnectPlayer(client, player);
 }
 
@@ -152,12 +157,19 @@ public Action Timer_RestoreReconnect(Handle timer, any userid)
 		PrintToChat(client, "\x04[存档]\x01已从内存恢复你在本局的个人状态。");
 		return Plugin_Stop;
 	}
+	// Keep automatic reconnect scoped to live in-memory state while the
+	// cross-chapter option is disabled. Never fall back to durable checkpoints.
+	if (!g_CvarReconnectCrossChapter.BoolValue)
+	{
+		g_ReconnectPending[client] = false;
+		return Plugin_Stop;
+	}
 	char escaped[64];
 	SQL_EscapeString(g_Database, steamid, escaped, sizeof(escaped));
 	char escapedMap[128];
 	SQL_EscapeString(g_Database, g_CurrentMap, escapedMap, sizeof(escapedMap));
-	// Prefer this chapter's last snapshot. If there is none, use the most
-	// recent personal state from the same natural campaign run.
+	// This database fallback is only available when cross-chapter restore is
+	// enabled. Prefer the current map, then the latest earlier chapter.
 	Format(query, sizeof(query), "SELECT p.seq FROM player_states p JOIN checkpoints c USING(match_id,seq) WHERE p.match_id=%d AND p.steamid='%s' ORDER BY CASE WHEN COALESCE(NULLIF(p.state_map,''),c.map)='%s' THEN 0 ELSE 1 END,p.seq DESC LIMIT 1", g_CurrentMatchId, escaped, escapedMap);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
@@ -198,7 +210,7 @@ bool RestoreSinglePlayer(int client, int matchId, int sequence)
 	}
 	bool restored = RestoreSinglePlayerRow(client, result);
 	result.Close();
-	if (restored)
+	if (restored && g_CvarReconnectCrossChapter.BoolValue)
 		PrintToChat(client, "\x04[存档]\x01已恢复你在最近一个正式记录点的状态。");
 	return restored;
 }

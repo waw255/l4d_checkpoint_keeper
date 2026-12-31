@@ -23,6 +23,7 @@ void CreateConVars()
 	g_CvarSpecialZombieLimit = CreateConVar("lck_special_zombie_limit", "8", "每个记录点最多保存的特感数量，优先 Tank 和 Witch。0=不保存特感。", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 	g_CvarVoteDuration = CreateConVar("lck_vote_duration", "20", "恢复和救援投票的持续时间，单位为秒。", FCVAR_NOTIFY, true, 10.0, true, 32767.0);
 	g_CvarReconnectRestore = CreateConVar("lck_reconnect_restore", "1", "重连同一对局时优先恢复内存快照，其次读取最近的正式记录点。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_CvarReconnectCrossChapter = CreateConVar("lck_reconnect_cross_chapter", "0", "重连时是否启用正式记录点回退和跨章节状态恢复。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarLandingDirection = CreateConVar("lck_landing_direction", "1", "恢复落点。1=按存档分配，新玩家复用存档位置，2=全员回起始安全屋。", FCVAR_NOTIFY, true, 1.0, true, 2.0);
 	g_CvarRescueVoteCooldown = CreateConVar("lck_rescue_vote_cooldown", "15", "两次发起卡关救援投票之间的冷却时间，单位为秒。0=关闭冷却。", FCVAR_NOTIFY, true, 0.0, true, 32767.0);
 	g_CvarGameMode = FindConVar("mp_gamemode");
