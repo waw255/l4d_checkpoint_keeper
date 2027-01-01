@@ -44,7 +44,7 @@ bool TryRestoreCachedPlayer(int client, int matchId, const char[] steamid)
 	SavedPlayer player;
 	if (!g_ReconnectCache.GetArray(key, player, sizeof(player)))
 		return false;
-	if (!g_CvarReconnectCrossChapter.BoolValue && !StrEqual(player.map, g_CurrentMap, false))
+	if (!CanApplyReconnectSnapshot(player))
 	{
 		DebugMessage("跳过重连玩家 %N 的上一章节内存快照，跨章节恢复已关闭。", client);
 		return false;
@@ -193,6 +193,14 @@ public Action Timer_RestoreReconnect(Handle timer, any userid)
 
 bool RestoreSinglePlayer(int client, int matchId, int sequence)
 {
+	// This function reads durable checkpoint state. Keep the guard here as well
+	// as in Timer_RestoreReconnect so no caller can accidentally bypass the
+	// setting and replay a formal checkpoint while it is disabled.
+	if (!g_CvarReconnectRestore.BoolValue || !g_CvarReconnectCrossChapter.BoolValue)
+	{
+		DebugMessage("跳过重连玩家 %N 的正式记录点恢复，跨章节记录点恢复已关闭。", client);
+		return false;
+	}
 	char steamid[32];
 	GetClientAuthId(client, AuthId_SteamID64, steamid, sizeof(steamid), true);
 	char escaped[64];
@@ -262,6 +270,11 @@ bool ApplyReconnectPlayer(int client, SavedPlayer player)
 {
 	if (!IsClientInGame(client) || IsFakeClient(client))
 		return false;
+	if (!CanApplyReconnectSnapshot(player))
+	{
+		DebugMessage("跳过重连玩家 %N 的跨章节内存快照，跨章节恢复已关闭。", client);
+		return false;
+	}
 	if (GetClientTeam(client) != 2)
 	{
 		if (GetClientTeam(client) != 1)
@@ -331,6 +344,17 @@ bool ApplyReconnectPlayer(int client, SavedPlayer player)
 	if (!sameMap)
 		DebugMessage("重连玩家 %N 使用上一章节个人状态，保留新章节接管位置。", client);
 	return true;
+}
+
+bool CanApplyReconnectSnapshot(const SavedPlayer player)
+{
+	if (!g_CvarReconnectRestore.BoolValue)
+		return false;
+	if (g_CvarReconnectCrossChapter.BoolValue)
+		return true;
+	// A missing map tag cannot be proven to belong to this chapter. Treat it
+	// as ineligible so older or incomplete cache entries cannot cross maps.
+	return player.map[0] != '\0' && StrEqual(player.map, g_CurrentMap, false);
 }
 
 void GetNearestSurvivorOrigin(int client, float origin[3])

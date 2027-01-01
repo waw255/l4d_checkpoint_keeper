@@ -1,13 +1,11 @@
-#define PLUGIN_VERSION "0.6.11"
+#define PLUGIN_VERSION "0.6.13"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
 #define MAX_RECONNECT_CACHE_ENTRIES 256
 #define MAX_WORLD_STATE_ENTITIES 256
-#define MAX_GAME_STATS_SERIALIZED 1024
-#define GAME_STAT_INT_COUNT 60
-#define GAME_STAT_FLOAT_COUNT 2
-#define GAME_STAT_VALUE_COUNT (GAME_STAT_INT_COUNT + GAME_STAT_FLOAT_COUNT)
+#define MAX_GAME_STATS_SERIALIZED 2048
+#define GAME_STAT_VALUE_COUNT 256
 #define SNAPSHOT_FLAG_SAFE_ROOM (1 << 0)
 #define SNAPSHOT_FLAG_ADMIN (1 << 1)
 #define SNAPSHOT_FLAG_PERIODIC (1 << 2)
@@ -194,6 +192,10 @@ RestoreProtectionMode g_ProtectionMode;
 int g_ProtectionEndTime;
 int g_ProtectionLastCountdown;
 int g_BeamSprite;
+bool g_MissionDurationOverrideActive;
+int g_MissionDurationOverrideBase;
+float g_MissionDurationOverrideEngineStart;
+int g_MissionDurationResourceRef = INVALID_ENT_REFERENCE;
 float g_ProtectionCenter[3];
 float g_ProtectionHalfWidth;
 float g_ProtectionHalfDepth;
@@ -274,6 +276,7 @@ ConVar g_CvarSpecialSaveEnabled;
 ConVar g_CvarSpecialAdminOnly;
 ConVar g_CvarSpecialPointLimit;
 ConVar g_CvarStorage;
+ConVar g_CvarMissionDurationState;
 ConVar g_CvarMatchLimit;
 ConVar g_CvarMinPlayers;
 ConVar g_CvarPointAuto;

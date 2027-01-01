@@ -151,7 +151,8 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 	// A normal restart or archive cleanup can then never leave a point whose
 	// durable statistics transaction is still pending.
 	int checkpointFlags = flags | SNAPSHOT_FLAG_STATS_COMPLETE;
-	Format(query, sizeof(query), "INSERT INTO checkpoints(match_id,seq,created_at,map,chapter,flags,player_count,route_percent,archive_tier,special) VALUES(%d,%d,%d,'%s',%d,%d,%d,%d,%d,%d)", g_CurrentMatchId, sequence, GetTime(), escapedMap, GetCurrentChapterSafe(), checkpointFlags, g_SavedPlayerCount, percent, archiveTier, special ? 1 : 0);
+	int missionDuration = GetMissionDurationForSnapshot();
+	Format(query, sizeof(query), "INSERT INTO checkpoints(match_id,seq,created_at,map,chapter,flags,player_count,route_percent,archive_tier,special,mission_duration) VALUES(%d,%d,%d,'%s',%d,%d,%d,%d,%d,%d,%d)", g_CurrentMatchId, sequence, GetTime(), escapedMap, GetCurrentChapterSafe(), checkpointFlags, g_SavedPlayerCount, percent, archiveTier, special ? 1 : 0, missionDuration);
 	transaction.AddQuery(query);
 
 	AddCheckpointPlayers(transaction, sequence);
@@ -237,8 +238,7 @@ void CaptureBotStates()
 			snapshot.weaponUpgrades = L4D2_GetWeaponUpgrades(weapon);
 			snapshot.upgradedAmmoLoaded = L4D2_GetWeaponUpgradeAmmoCount(weapon);
 		}
-		if (snapshot.alive)
-			CaptureGameStatistics(bot, snapshot.gameStats, sizeof(snapshot.gameStats));
+		CaptureGameStatistics(bot, snapshot.gameStats, sizeof(snapshot.gameStats));
 		g_SavedBots[g_SavedBotCount] = snapshot;
 		g_SavedBotCharacter[g_SavedBotCount] = character;
 		g_SavedBotOrdinal[g_SavedBotCount] = ordinal[character]++;

@@ -10,6 +10,7 @@ void CreateConVars()
 	g_CvarSpecialAdminOnly = CreateConVar("lck_special_admin_only", "1", "是否仅允许管理员浏览和恢复特殊记录点。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarSpecialPointLimit = CreateConVar("lck_special_point_limit", "180", "每场对局独立保留的特殊记录点上限。", FCVAR_NOTIFY, true, 1.0);
 	g_CvarStorage = CreateConVar("lck_storage", "sqlite", "存储后端。此版本仅实现 sqlite。", FCVAR_NOTIFY);
+	g_CvarMissionDurationState = CreateConVar("lck_internal_mission_duration_state", "", "插件内部状态。", FCVAR_DONTRECORD);
 	g_CvarMatchLimit = CreateConVar("lck_match_limit", "70", "最多保留的对局数。超出后清理最早的对局及记录点。", FCVAR_NOTIFY, true, 1.0);
 	g_CvarMinPlayers = CreateConVar("lck_min_players", "1", "保存对局最少需要的真人人数，不计入 AI 和旁观者。", FCVAR_NOTIFY, true, 1.0, true, 32.0);
 	g_CvarPointAuto = CreateConVar("lck_point_auto", "1", "自动保存记录点开关。0=禁用，1=启用。", FCVAR_NOTIFY, true, 0.0, true, 1.0);

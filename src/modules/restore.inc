@@ -282,7 +282,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 		return;
 	}
 	char query[512];
-	Format(query, sizeof(query), "SELECT seq,map,created_at FROM checkpoints WHERE match_id=%d AND seq=%d", matchId, requestedSequence);
+	Format(query, sizeof(query), "SELECT seq,map,created_at,mission_duration FROM checkpoints WHERE match_id=%d AND seq=%d", matchId, requestedSequence);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null || !result.FetchRow())
 	{
@@ -298,6 +298,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	char snapshotMap[64];
 	result.FetchString(1, snapshotMap, sizeof(snapshotMap));
 	g_RestoreSnapshotTime = result.FetchInt(2);
+	int missionDuration = result.FetchInt(3);
 	result.Close();
 	if (!IsSafeMapName(snapshotMap))
 	{
@@ -344,6 +345,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	Format(update, sizeof(update), "DELETE FROM keeper_state WHERE key='pending_restore'");
 	SQL_FastQuery(g_Database, update);
 	g_CurrentMatchId = matchId;
+	StartMissionDurationOverride(missionDuration);
 	g_RestoreInProgress = false;
 	StartRestoreProtection();
 	PrintToChatAll("\x04[存档]\x01已恢复对局 \x05%d\x01 的记录点 #%d。", matchId, sequence);

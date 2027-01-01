@@ -11,18 +11,19 @@ void BringSurvivorBotsToTeam(int matchId, int sequence)
 		if (IsHumanClient(client) && IsPlayerAlive(client))
 			humans[count++] = client;
 	}
-	if (count == 0)
-		return;
-
 	int moved, down, shared;
 	float stopped[3] = {0.0, 0.0, 0.0};
 	for (int bot = 1; bot <= MaxClients; bot++)
 	{
-		if (!IsClientInGame(bot) || !IsFakeClient(bot) || GetClientTeam(bot) != 2 || !IsPlayerAlive(bot))
+		if (!IsClientInGame(bot) || !IsFakeClient(bot) || GetClientTeam(bot) != 2)
 			continue;
 		RestoreSavedBotStatus(bot, matchId, sequence);
 		// A saved dead state may have just killed this currently alive bot.
 		if (!IsPlayerAlive(bot))
+			continue;
+		// AI game-panel statistics and survivor status still need restoration
+		// when the checkpoint has no living human to use as a landing anchor.
+		if (count == 0)
 			continue;
 		int anchor = humans[moved % count];
 		float origin[3], landing[3];
@@ -57,7 +58,7 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 		if (IsClientInGame(other) && IsFakeClient(other) && GetClientTeam(other) == 2 && GetEntProp(other, Prop_Send, "m_survivorCharacter") == character)
 			ordinal++;
 	}
-	Format(query, sizeof(query), "SELECT name,health,buffer_health,buffer_time,incap_count,alive,incapacitated,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,captured_at,weapon1_script,weapon1_dual,hanging,pre_incap_health,pre_incap_buffer,boomed_remaining FROM ai_states WHERE match_id=%d AND seq=%d AND character=%d AND bot_ordinal=%d", matchId, sequence, character, ordinal);
+	Format(query, sizeof(query), "SELECT name,health,buffer_health,buffer_time,incap_count,alive,incapacitated,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,captured_at,weapon1_script,weapon1_dual,hanging,pre_incap_health,pre_incap_buffer,boomed_remaining,game_stats FROM ai_states WHERE match_id=%d AND seq=%d AND character=%d AND bot_ordinal=%d", matchId, sequence, character, ordinal);
 	DBResultSet row = SQL_Query(g_Database, query);
 	if (row == null || !row.FetchRow())
 	{
@@ -68,14 +69,18 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 	int savedAt = row.FetchInt(20);
 	bool alive = row.FetchInt(5) != 0;
 	bool incapacitated = row.FetchInt(6) != 0;
+	char gameStats[MAX_GAME_STATS_SERIALIZED];
+	row.FetchString(27, gameStats, sizeof(gameStats));
 	g_RestoreHanging[bot] = row.FetchInt(23) != 0;
 	g_RestorePreIncapHealth[bot] = row.FetchInt(24);
 	g_RestorePreIncapBuffer[bot] = row.FetchInt(25);
 	if (!alive)
 	{
-		delete row;
 		DebugMessage("幸存者 AI %N 在目标记录点已死亡，执行处死。", bot);
-		ForcePlayerSuicide(bot);
+		if (IsPlayerAlive(bot))
+			ForcePlayerSuicide(bot);
+		RestoreGameStatistics(bot, gameStats);
+		delete row;
 		DebugMessage("幸存者 AI %N 在目标记录点已死亡，恢复为死亡状态。", bot);
 		return;
 	}
@@ -89,6 +94,7 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 		RestoreBotInventory(bot, row);
 		RestoreBoomedState(bot, row.FetchFloat(26));
 	}
+	RestoreGameStatistics(bot, gameStats);
 	delete row;
 }
 

@@ -34,7 +34,7 @@ void AddCheckpointPlayers(Transaction transaction, int sequence)
 
 void AddCheckpointPlayer(Transaction transaction, int sequence, const SavedPlayer player, bool cacheOnly)
 {
-	char query[3072];
+	char query[8192];
 	char escapedId[64];
 	char escapedName[256];
 	SQL_EscapeString(g_Database, player.steamid, escapedId, sizeof(escapedId));
@@ -65,7 +65,7 @@ void AddCheckpointBots(Transaction transaction, int sequence)
 	transaction.AddQuery(clear);
 	if (!g_CvarSaveAI.BoolValue)
 		return;
-	char query[3072], escapedName[256], escapedWeapon[5][128], weapon[64];
+	char query[8192], escapedName[256], escapedWeapon[5][128], weapon[64];
 	for (int i = 0; i < g_SavedBotCount; i++)
 	{
 		SavedPlayer player;
@@ -78,7 +78,7 @@ void AddCheckpointBots(Transaction transaction, int sequence)
 		}
 		char escapedMelee[128];
 		SQL_EscapeString(g_Database, player.meleeScript, escapedMelee, sizeof(escapedMelee));
-		Format(query, sizeof(query), "INSERT OR REPLACE INTO ai_states(match_id,seq,character,bot_ordinal,name,x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,incap_count,alive,incapacitated,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,captured_at,weapon1_script,weapon1_dual,hanging,pre_incap_health,pre_incap_buffer,boomed_remaining) VALUES(%d,%d,%d,%d,'%s',%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%d,%d,%d,'%s','%s','%s','%s','%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,'%s',%d,%d,%d,%d,%.3f)", g_CurrentMatchId, sequence, g_SavedBotCharacter[i], g_SavedBotOrdinal[i], escapedName, player.origin[0], player.origin[1], player.origin[2], player.angles[0], player.angles[1], player.velocity[0], player.velocity[1], player.velocity[2], player.health, player.bufferHealth, player.bufferTime, player.incapCount, player.alive, player.incapacitated ? 1 : 0, escapedWeapon[0], escapedWeapon[1], escapedWeapon[2], escapedWeapon[3], escapedWeapon[4], player.clips[0], player.clips[1], player.clips[2], player.clips[3], player.clips[4], player.reserveAmmo, player.weaponUpgrades, player.upgradedAmmoLoaded, player.capturedAt, escapedMelee, player.dualPistols, player.hanging ? 1 : 0, player.preIncapHealth, player.preIncapBuffer, player.boomedRemaining);
+		Format(query, sizeof(query), "INSERT OR REPLACE INTO ai_states(match_id,seq,character,bot_ordinal,name,x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,incap_count,alive,incapacitated,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,captured_at,weapon1_script,weapon1_dual,hanging,pre_incap_health,pre_incap_buffer,boomed_remaining,game_stats) VALUES(%d,%d,%d,%d,'%s',%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%d,%d,%d,'%s','%s','%s','%s','%s',%d,%d,%d,%d,%d,%d,%d,%d,%d,'%s',%d,%d,%d,%d,%.3f,'%s')", g_CurrentMatchId, sequence, g_SavedBotCharacter[i], g_SavedBotOrdinal[i], escapedName, player.origin[0], player.origin[1], player.origin[2], player.angles[0], player.angles[1], player.velocity[0], player.velocity[1], player.velocity[2], player.health, player.bufferHealth, player.bufferTime, player.incapCount, player.alive, player.incapacitated ? 1 : 0, escapedWeapon[0], escapedWeapon[1], escapedWeapon[2], escapedWeapon[3], escapedWeapon[4], player.clips[0], player.clips[1], player.clips[2], player.clips[3], player.clips[4], player.reserveAmmo, player.weaponUpgrades, player.upgradedAmmoLoaded, player.capturedAt, escapedMelee, player.dualPistols, player.hanging ? 1 : 0, player.preIncapHealth, player.preIncapBuffer, player.boomedRemaining, player.gameStats);
 		transaction.AddQuery(query);
 	}
 }

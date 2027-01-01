@@ -100,11 +100,13 @@ public void OnPluginStart()
 	SQL_FastQuery(g_Database, "DELETE FROM keeper_state WHERE key='pending_restore'");
 
 	g_DatabaseReady = true;
+	LoadMissionDurationOverride();
 	PrintToServer("[Checkpoint Keeper] v%s 已加载，SQLite 数据库：%s", PLUGIN_VERSION, DATABASE_NAME);
 }
 
 public void OnMapStart()
 {
+	g_MissionDurationResourceRef = INVALID_ENT_REFERENCE;
 	bool carryReconnectCache = g_CarryReconnectCache;
 	g_CarryReconnectCache = false;
 	g_ProtectionActive = false;
@@ -175,6 +177,12 @@ public void OnConfigsExecuted()
 	// Left 4 DHooks initializes the chapter pointer during map startup.
 	ResumeOrCreateMatch();
 	ObserveWorldMechanisms();
+	ApplyMissionDurationOverride();
+}
+
+public void OnGameFrame()
+{
+	ApplyMissionDurationOverride();
 }
 
 public void OnMapEnd()
