@@ -343,7 +343,7 @@ bool ApplyReconnectPlayer(int client, SavedPlayer player)
 	if (sameMap && player.pinnedClass > 0)
 		RestorePinnedPlayer(client, player.pinnedClass, player.chargerPummel, player.pinnedOrigin);
 	RestoreGameStatistics(client, player.gameStats);
-	ScheduleRestoreSurvivorCondition(client, player.incapacitated, 0.2);
+	ScheduleRestoreSurvivorCondition(client, player.incapacitated, player.thirdStrike, player.goingToDie, 0.2);
 	if (!sameMap)
 		DebugMessage("重连玩家 %N 使用上一章节个人状态，保留新章节接管位置。", client);
 	return true;

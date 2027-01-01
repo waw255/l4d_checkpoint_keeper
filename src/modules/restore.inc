@@ -633,8 +633,8 @@ void RestorePlayers(int matchId, int sequence)
 		RestoreInventory(client, result);
 		RestoreBoomedState(client, boomedRemaining);
 		RestoreGameStatistics(client, gameStats);
-		ScheduleRestoreSurvivorCondition(client, shouldBeIncapacitated, 0.2);
-		ScheduleRestoreSurvivorCondition(client, shouldBeIncapacitated, 0.8);
+		ScheduleRestoreSurvivorCondition(client, shouldBeIncapacitated, thirdStrike, goingToDie, 0.2);
+		ScheduleRestoreSurvivorCondition(client, shouldBeIncapacitated, thirdStrike, goingToDie, 0.8);
 	}
 	result.Close();
 	if (g_RestorePointCount <= 0)
@@ -745,7 +745,7 @@ void ClearLedgeState(int client)
 	}
 }
 
-void ScheduleRestoreSurvivorCondition(int client, bool incapacitated, float delay)
+void ScheduleRestoreSurvivorCondition(int client, bool incapacitated, bool thirdStrike, bool goingToDie, float delay)
 {
 	int token = ++g_RestoreConditionToken;
 	int slot = token % sizeof(g_RestoreConditionTokens);
@@ -754,6 +754,8 @@ void ScheduleRestoreSurvivorCondition(int client, bool incapacitated, float dela
 	g_RestoreConditionTokens[slot] = token;
 	g_RestoreConditionUserIds[slot] = GetClientUserId(client);
 	g_RestoreConditionTargetsIncapacitated[slot] = incapacitated;
+	g_RestoreConditionThirdStrike[slot] = thirdStrike;
+	g_RestoreConditionGoingToDie[slot] = goingToDie;
 	CreateTimer(delay, Timer_RestoreSurvivorCondition, token, TIMER_FLAG_NO_MAPCHANGE);
 }
 
@@ -783,6 +785,7 @@ public Action Timer_RestoreSurvivorCondition(Handle timer, any token)
 		return Plugin_Stop;
 	}
 	RestoreSurvivorCondition(client, g_RestoreConditionTargetsIncapacitated[slot]);
+	RestoreExtendedDeathState(client, g_RestoreConditionThirdStrike[slot], g_RestoreConditionGoingToDie[slot]);
 	if (!IsPlayerAlive(client))
 		g_RestoreHanging[client] = false;
 	g_RestoreConditionTokens[slot] = 0;

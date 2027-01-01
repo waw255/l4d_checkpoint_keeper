@@ -150,7 +150,7 @@ void AppendGameStatInt(char[] output, int maxlength, int value)
 
 void CaptureGameStatistics(int client, char[] output, int maxlength)
 {
-	strcopy(output, maxlength, "v2");
+	strcopy(output, maxlength, "v3");
 	for (int i = 0; i < sizeof(g_GameStatScalarProps); i++)
 	{
 		int value;
@@ -164,11 +164,11 @@ void CaptureGameStatistics(int client, char[] output, int maxlength)
 		int length;
 		if (HasEntProp(client, Prop_Send, g_GameStatArrayProps[array]))
 			length = GetEntPropArraySize(client, Prop_Send, g_GameStatArrayProps[array]);
-		if (length < 0 || length > 64)
+		if (length < 0 || length > MAX_GAME_STAT_ARRAY_LENGTH)
 			length = 0;
 		AppendGameStatInt(output, maxlength, length);
 		for (int element = 0; element < length; element++)
-			AppendGameStatInt(output, maxlength, GetEntProp(client, Prop_Send, g_GameStatArrayProps[array], element));
+			AppendGameStatInt(output, maxlength, GetEntProp(client, Prop_Send, g_GameStatArrayProps[array], _, element));
 	}
 
 	float maximumDeadDuration;
@@ -194,7 +194,8 @@ void RestoreGameStatistics(int client, const char[] serialized)
 	if (count <= 1)
 		return;
 
-	if (StrEqual(values[0], "v2", false))
+	bool exactArrayFormat = StrEqual(values[0], "v3", false);
+	if (exactArrayFormat || StrEqual(values[0], "v2", false))
 	{
 		int index = 1;
 		for (int i = 0; i < sizeof(g_GameStatScalarProps) && index < count; i++, index++)
@@ -206,7 +207,7 @@ void RestoreGameStatistics(int client, const char[] serialized)
 		for (int array = 0; array < sizeof(g_GameStatArrayProps) && index < count; array++)
 		{
 			int savedLength = StringToInt(values[index++]);
-			if (savedLength < 0 || savedLength > 64)
+			if (savedLength < 0 || savedLength > MAX_GAME_STAT_ARRAY_LENGTH)
 				return;
 			int liveLength;
 			if (HasEntProp(client, Prop_Send, g_GameStatArrayProps[array]))
@@ -215,8 +216,12 @@ void RestoreGameStatistics(int client, const char[] serialized)
 			{
 				if (index >= count)
 					return;
-				if (element < liveLength)
-					SetEntProp(client, Prop_Send, g_GameStatArrayProps[array], StringToInt(values[index]), element);
+				// v2 array values were read and written with the element index in
+				// the byte-width argument. Their contents cannot be trusted. Keep
+				// the current arrays for old snapshots, while still restoring the
+				// scalar statistics and duration fields below.
+				if (exactArrayFormat && element < liveLength)
+					SetEntProp(client, Prop_Send, g_GameStatArrayProps[array], StringToInt(values[index]), _, element);
 				index++;
 			}
 		}
@@ -246,14 +251,17 @@ void RestoreGameStatistics(int client, const char[] serialized)
 int FindMissionDurationResource()
 {
 	int resource = EntRefToEntIndex(g_MissionDurationResourceRef);
+	if (resource > MaxClients && IsValidEntity(resource) && HasEntProp(resource, Prop_Send, "m_missionDuration"))
+		return resource;
+	float now = GetEngineTime();
+	if (now < g_MissionDurationSearchAfter)
+		return -1;
+	g_MissionDurationSearchAfter = now + 1.0;
+	resource = FindEntityByClassname(-1, "terror_player_manager");
 	if (resource <= MaxClients || !IsValidEntity(resource) || !HasEntProp(resource, Prop_Send, "m_missionDuration"))
-	{
-		resource = FindEntityByClassname(-1, "terror_player_manager");
-		if (resource > MaxClients && IsValidEntity(resource) && HasEntProp(resource, Prop_Send, "m_missionDuration"))
-			g_MissionDurationResourceRef = EntIndexToEntRef(resource);
-		else
-			return -1;
-	}
+		return -1;
+	g_MissionDurationResourceRef = EntIndexToEntRef(resource);
+	g_MissionDurationLastApplied = -1;
 	return resource;
 }
 
@@ -326,5 +334,10 @@ void ApplyMissionDurationOverride()
 	int elapsed = RoundToFloor(GetEngineTime() - g_MissionDurationOverrideEngineStart);
 	if (elapsed < 0)
 		elapsed = 0;
-	SetEntProp(resource, Prop_Send, "m_missionDuration", g_MissionDurationOverrideBase + elapsed);
+	int duration = g_MissionDurationOverrideBase + elapsed;
+	if (duration == g_MissionDurationLastApplied)
+		return;
+	if (GetEntProp(resource, Prop_Send, "m_missionDuration") != duration)
+		SetEntProp(resource, Prop_Send, "m_missionDuration", duration);
+	g_MissionDurationLastApplied = duration;
 }

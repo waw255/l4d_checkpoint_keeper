@@ -72,8 +72,12 @@ void CaptureWorldProgress()
 		return;
 
 	SavedWorldEntity bridge;
+	int bridgeHammerId = -1;
 	if (CaptureBridge(bridge))
+	{
 		g_SavedWorldEntities[g_SavedWorldEntityCount++] = bridge;
+		bridgeHammerId = bridge.hammerId;
+	}
 
 	StringMap live = IndexWorldMechanisms(true);
 	StringMapSnapshot keys = g_ObservedMechanisms.Snapshot();
@@ -86,7 +90,7 @@ void CaptureWorldProgress()
 	{
 		keys.GetKey(i, key, sizeof(key));
 		SavedWorldEntity initial;
-		if (!g_ObservedMechanisms.GetArray(key, initial, sizeof(initial)) || initial.hammerId <= 0 || initial.hammerId == bridge.hammerId)
+		if (!g_ObservedMechanisms.GetArray(key, initial, sizeof(initial)) || initial.hammerId <= 0 || initial.hammerId == bridgeHammerId)
 			continue;
 		MechanismKind kind = GetMechanismKind(initial.classname);
 		int entity = LookupMechanism(live, key, initial.classname);

@@ -107,6 +107,8 @@ public void OnPluginStart()
 public void OnMapStart()
 {
 	g_MissionDurationResourceRef = INVALID_ENT_REFERENCE;
+	g_MissionDurationLastApplied = -1;
+	g_MissionDurationSearchAfter = 0.0;
 	bool carryReconnectCache = g_CarryReconnectCache;
 	g_CarryReconnectCache = false;
 	g_ProtectionActive = false;
