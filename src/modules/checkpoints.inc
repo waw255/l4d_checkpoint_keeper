@@ -151,6 +151,10 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 	// A normal restart or archive cleanup can then never leave a point whose
 	// durable statistics transaction is still pending.
 	int checkpointFlags = flags | SNAPSHOT_FLAG_STATS_COMPLETE;
+	if (CommonInfectedLimit() > 0)
+		checkpointFlags |= SNAPSHOT_FLAG_COMMON_CAPTURED;
+	if (g_CvarSpecialZombieLimit.IntValue > 0)
+		checkpointFlags |= SNAPSHOT_FLAG_SPECIAL_CAPTURED;
 	int missionDuration = GetMissionDurationForSnapshot();
 	Format(query, sizeof(query), "INSERT INTO checkpoints(match_id,seq,created_at,map,chapter,flags,player_count,route_percent,archive_tier,special,mission_duration) VALUES(%d,%d,%d,'%s',%d,%d,%d,%d,%d,%d,%d)", g_CurrentMatchId, sequence, GetTime(), escapedMap, GetCurrentChapterSafe(), checkpointFlags, g_SavedPlayerCount, percent, archiveTier, special ? 1 : 0, missionDuration);
 	transaction.AddQuery(query);

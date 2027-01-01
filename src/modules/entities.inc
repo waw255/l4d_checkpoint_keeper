@@ -218,14 +218,29 @@ void RestoreEntities(int matchId, int sequence, bool clearCurrent = true)
 	// recheck must never duplicate pickups that already spawned successfully.
 	bool restoreSupplies = clearCurrent && g_CvarRestoreSharedSupplies.BoolValue && HasSavedSharedSupplies(matchId, sequence);
 	int savedKinds = GetSavedInfectedKinds(matchId, sequence);
+	int clearKinds = savedKinds;
+	if (clearCurrent)
+	{
+		Format(query, sizeof(query), "SELECT flags FROM checkpoints WHERE match_id=%d AND seq=%d", matchId, sequence);
+		DBResultSet checkpoint = SQL_Query(g_Database, query);
+		if (checkpoint != null && checkpoint.FetchRow())
+		{
+			int flags = checkpoint.FetchInt(0);
+			if ((flags & SNAPSHOT_FLAG_COMMON_CAPTURED) != 0)
+				clearKinds |= 1;
+			if ((flags & SNAPSHOT_FLAG_SPECIAL_CAPTURED) != 0)
+				clearKinds |= 2;
+		}
+		delete checkpoint;
+	}
 	Format(query, sizeof(query), "SELECT entity_index,classname,x,y,z,pitch,yaw,velx,vely,velz,remaining,extra FROM entities WHERE match_id=%d AND seq=%d ORDER BY entity_index", matchId, sequence);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 		return;
 	if (restoreSupplies)
 		ClearCurrentSharedSupplies();
-	if (clearCurrent && savedKinds != 0)
-		ClearCurrentInfected(savedKinds);
+	if (clearCurrent && clearKinds != 0)
+		ClearCurrentInfected(clearKinds);
 	int targetCommon;
 	int targetSpecial[9];
 	int targetWitch;

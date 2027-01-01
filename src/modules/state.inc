@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.15"
+#define PLUGIN_VERSION "0.6.16"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
@@ -12,6 +12,8 @@
 #define SNAPSHOT_FLAG_PERIODIC (1 << 2)
 #define SNAPSHOT_FLAG_STATS_COMPLETE (1 << 3)
 #define SNAPSHOT_FLAG_SPECIAL (1 << 4)
+#define SNAPSHOT_FLAG_COMMON_CAPTURED (1 << 5)
+#define SNAPSHOT_FLAG_SPECIAL_CAPTURED (1 << 6)
 
 enum RestoreVoteMode
 {
