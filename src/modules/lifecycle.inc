@@ -115,6 +115,7 @@ public void OnMapStart()
 	bool carryReconnectCache = g_CarryReconnectCache;
 	g_CarryReconnectCache = false;
 	g_ProtectionActive = false;
+	g_ProtectionGamePaused = false;
 	for (int entity = 0; entity < MAX_TRACKED_ENTITIES; entity++)
 	{
 		g_EntityMoveTypeSaved[entity] = false;

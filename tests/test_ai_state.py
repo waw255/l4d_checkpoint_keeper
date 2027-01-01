@@ -114,11 +114,12 @@ class AIStateTests(unittest.TestCase):
         protection = (MODULES / "protection.inc").read_text(encoding="utf-8")
         lock = protection.split("if (g_ProtectionMode == ProtectionLock)", 1)[1].split(
             "else", 1)[0]
-        self.assertIn("PauseHostSimulation();", lock)
+        self.assertIn("SetRestoreGamePaused(true);", lock)
         self.assertIn("FreezeAllEntities(true);", lock)
         self.assertIn("PauseBoomedTimers();", protection)
-        self.assertIn('hostTimescale.SetFloat(0.0001);', protection)
-        self.assertIn("hostTimescale.SetString(g_ProtectionPreviousHostTimescale);", protection)
+        self.assertIn('FindConVar("sv_pausable")', protection)
+        self.assertIn('FakeClientCommand(client, "setpause");', protection)
+        self.assertNotIn("host_timescale", protection)
         self.assertIn('EmitSoundToAll("buttons/button14.wav");', protection)
         self.assertIn("TR_TraceHullFilterEx(start, end", protection)
         self.assertIn("raised[2] += 8.0;", protection)

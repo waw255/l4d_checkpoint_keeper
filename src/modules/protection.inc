@@ -39,7 +39,7 @@ void StartRestoreProtection()
 	SetSurvivorDamageProtection(true);
 	if (g_ProtectionMode == ProtectionLock)
 	{
-		PauseHostSimulation();
+		SetRestoreGamePaused(true);
 		FreezeAllEntities(true);
 		StopSurvivorMovement();
 		g_ProtectionEndTime = GetTime() + g_CvarProtectionSeconds.IntValue;
@@ -81,7 +81,6 @@ public Action Timer_RestoreProtection(Handle timer)
 	SetSurvivorDamageProtection(true);
 	if (g_ProtectionMode == ProtectionLock)
 	{
-		PauseHostSimulation();
 		FreezeAllEntities(true);
 		for (int client = 1; client <= MaxClients; client++)
 		{
@@ -229,50 +228,56 @@ void FreezeAllEntities(bool freeze)
 	}
 }
 
-void PauseHostSimulation()
+int FindPauseCommandClient()
 {
-	if (g_ProtectionHostTimescaleYielded)
-		return;
-	ConVar hostTimescale = FindConVar("host_timescale");
-	if (hostTimescale == null)
-		return;
-	float current = hostTimescale.FloatValue;
-	if (g_ProtectionHostTimescaleSaved)
+	int bot;
+	for (int client = 1; client <= MaxClients; client++)
 	{
-		if (FloatAbs(current - 0.0001) <= 0.00001)
-			return;
-		g_ProtectionHostTimescaleSaved = false;
-		g_ProtectionHostTimescaleYielded = true;
-		DebugMessage("检测到其他插件或管理员修改 host_timescale，恢复锁定让出全局模拟速度。");
-		return;
+		if (!IsClientInGame(client))
+			continue;
+		if (!IsFakeClient(client))
+			return client;
+		if (bot == 0)
+			bot = client;
 	}
-	if (FloatAbs(current - 0.0001) <= 0.00001 || (current > 0.0 && FloatAbs(current - 1.0) > 0.00001))
-	{
-		g_ProtectionHostTimescaleYielded = true;
-		DebugMessage("host_timescale 当前为 %.4f，保留其他插件或服务器设置。", current);
-		return;
-	}
-	hostTimescale.GetString(g_ProtectionPreviousHostTimescale, sizeof(g_ProtectionPreviousHostTimescale));
-	hostTimescale.SetFloat(0.0001);
-	g_ProtectionHostTimescaleSaved = true;
-	DebugMessage("恢复锁定期间将 host_timescale 暂停到 0.0001，冻结实体、投掷物和酸液的游戏时间。");
+	return bot;
 }
 
-void RestoreHostSimulation()
+void SetRestoreGamePaused(bool pause)
 {
-	if (!g_ProtectionHostTimescaleSaved)
+	if (g_ProtectionGamePaused == pause)
+		return;
+	ConVar pausable = FindConVar("sv_pausable");
+	if (pausable == null)
 	{
-		g_ProtectionHostTimescaleYielded = false;
+		DebugMessage("找不到 sv_pausable，无法切换原生暂停状态。");
 		return;
 	}
-	ConVar hostTimescale = FindConVar("host_timescale");
-	if (hostTimescale != null && FloatAbs(hostTimescale.FloatValue - 0.0001) <= 0.00001)
-		hostTimescale.SetString(g_ProtectionPreviousHostTimescale);
+	int client = FindPauseCommandClient();
+	bool previousPausable = pausable.BoolValue;
+	pausable.BoolValue = true;
+	if (client > 0)
+	{
+		if (pause)
+			FakeClientCommand(client, "setpause");
+		else
+			FakeClientCommand(client, "unpause");
+	}
+	else if (!pause)
+	{
+		// The game accepts this server-side fallback on map shutdown after clients leave.
+		ServerCommand("unpause");
+		ServerExecute();
+	}
 	else
-		DebugMessage("解除锁定时 host_timescale 已被外部修改，保留外部设置。");
-	g_ProtectionHostTimescaleSaved = false;
-	g_ProtectionHostTimescaleYielded = false;
-	g_ProtectionPreviousHostTimescale[0] = '\0';
+	{
+		pausable.BoolValue = previousPausable;
+		DebugMessage("没有可执行暂停命令的客户端，跳过原生暂停。");
+		return;
+	}
+	pausable.BoolValue = previousPausable;
+	g_ProtectionGamePaused = pause;
+	DebugMessage(pause ? "已使用游戏原生暂停锁定世界，服务器配置已恢复。" : "已解除游戏原生暂停，服务器配置已恢复。");
 }
 
 void PauseBoomedTimers()
@@ -556,7 +561,7 @@ void EndRestoreProtection(bool announce)
 		PrintToChatAll("\x04[存档]\x01恢复保护已结束，游戏操作已恢复。\x01");
 		EmitSoundToAll("buttons/button14.wav");
 	}
-	RestoreHostSimulation();
+	SetRestoreGamePaused(false);
 }
 
 void SetDirectorSpawningAllowed(bool allowed)
