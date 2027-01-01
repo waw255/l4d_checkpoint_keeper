@@ -174,15 +174,14 @@ void TrySkipRestoreIntro()
 			AcceptEntityInput(entity, "StartMovement");
 		}
 	}
-	if (controls == 0)
-	{
-		// A few third-party maps omit the view control and expose the director
-		// inputs directly.
-		AcceptEntityInput(director, "ReleaseSurvivorPositions");
-		AcceptEntityInput(director, "FinishIntro");
-	}
+	// Release through the director even when view controls exist. A player can
+	// remain parented to an info_survivor_position after the camera is skipped.
+	// CTerrorPlayer::SetPlayerPositionEntity(NULL) teleports to that position
+	// entity, so a later map release would otherwise overwrite our saved origin.
+	AcceptEntityInput(director, "ReleaseSurvivorPositions");
+	AcceptEntityInput(director, "FinishIntro");
 	g_RestoreIntroSkipIssued = true;
-	DebugMessage("恢复时尝试跳过开场动画，第 %d 次，镜头实体 %d 个。", g_RestoreIntroSkipAttempts, controls);
+	DebugMessage("恢复时尝试跳过开场动画，第 %d 次，镜头实体 %d 个，并直接请求导演释放幸存者位置。", g_RestoreIntroSkipAttempts, controls);
 }
 
 public void Event_RestoreIntroStarted(Event event, const char[] name, bool dontBroadcast)
