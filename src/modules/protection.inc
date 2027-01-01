@@ -42,6 +42,7 @@ void StartRestoreProtection()
 		if (g_CvarRestoreNativePause.BoolValue)
 			SetRestoreGamePaused(true);
 		FreezeAllEntities(true);
+		FreezeHostiles(true);
 		PauseProtectedProjectileTimers();
 		StopSurvivorMovement();
 		g_ProtectionEndTime = GetTime() + g_CvarProtectionSeconds.IntValue;
@@ -84,6 +85,7 @@ public Action Timer_RestoreProtection(Handle timer)
 	if (g_ProtectionMode == ProtectionLock)
 	{
 		FreezeAllEntities(true);
+		FreezeHostiles(true);
 		PauseProtectedProjectileTimers();
 		for (int client = 1; client <= MaxClients; client++)
 		{
@@ -200,17 +202,29 @@ void FreezeHostiles(bool freeze)
 {
 	int entity = -1;
 	while ((entity = FindEntityByClassname(entity, "infected")) != -1)
+	{
 		SetEntityFrozen(entity, freeze);
+		SetNextBotFrozen(entity, FL_FROZEN, freeze);
+	}
 	entity = -1;
 	while ((entity = FindEntityByClassname(entity, "witch")) != -1)
+	{
 		SetEntityFrozen(entity, freeze);
+		SetNextBotFrozen(entity, FL_FROZEN, freeze);
+	}
 	entity = -1;
 	while ((entity = FindEntityByClassname(entity, "witch_bride")) != -1)
+	{
 		SetEntityFrozen(entity, freeze);
+		SetNextBotFrozen(entity, FL_FROZEN, freeze);
+	}
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (IsClientInGame(client) && GetClientTeam(client) == 3)
+		{
 			SetEntityFrozen(client, freeze);
+			SetNextBotFrozen(client, FL_FREEZING, freeze);
+		}
 	}
 }
 
@@ -490,6 +504,51 @@ void SetEntityFrozen(int entity, bool freeze)
 		g_EntityFreezeYielded[entity] = false;
 }
 
+void SetNextBotFrozen(int entity, int freezeFlag, bool freeze)
+{
+	if (entity <= 0 || entity >= MAX_TRACKED_ENTITIES || !IsValidEntity(entity)
+		|| !HasEntProp(entity, Prop_Data, "m_fFlags"))
+		return;
+
+	int flags = GetEntProp(entity, Prop_Data, "m_fFlags");
+	bool flagIsSet = (flags & freezeFlag) != 0;
+	if (freeze)
+	{
+		// An existing game or plugin freeze belongs to its owner. Only clear a
+		// bit that this protection instance added itself.
+		if (flagIsSet)
+			return;
+		SetEntProp(entity, Prop_Data, "m_fFlags", flags | freezeFlag);
+		g_EntityNextBotFreezeFlagSaved[entity] = true;
+		g_EntityNextBotFreezeFlag[entity] = freezeFlag;
+	}
+	else if (g_EntityNextBotFreezeFlagSaved[entity] && g_EntityNextBotFreezeFlag[entity] == freezeFlag)
+	{
+		if (flagIsSet)
+			SetEntProp(entity, Prop_Data, "m_fFlags", flags & ~freezeFlag);
+		g_EntityNextBotFreezeFlagSaved[entity] = false;
+		g_EntityNextBotFreezeFlag[entity] = 0;
+	}
+}
+
+void ClearOwnedNextBotFreezeFlags()
+{
+	for (int entity = 1; entity < MAX_TRACKED_ENTITIES; entity++)
+	{
+		if (!g_EntityNextBotFreezeFlagSaved[entity])
+			continue;
+		if (IsValidEntity(entity) && HasEntProp(entity, Prop_Data, "m_fFlags"))
+		{
+			int flag = g_EntityNextBotFreezeFlag[entity];
+			int flags = GetEntProp(entity, Prop_Data, "m_fFlags");
+			if ((flags & flag) != 0)
+				SetEntProp(entity, Prop_Data, "m_fFlags", flags & ~flag);
+		}
+		g_EntityNextBotFreezeFlagSaved[entity] = false;
+		g_EntityNextBotFreezeFlag[entity] = 0;
+	}
+}
+
 void DrawSafeZoneBorder()
 {
 	if (g_BeamSprite <= 0)
@@ -584,6 +643,7 @@ void EndRestoreProtection(bool announce)
 	FreezeHostiles(false);
 	FreezeAllEntities(false);
 	FreezeSurvivorBots(false);
+	ClearOwnedNextBotFreezeFlags();
 	SetSurvivorDamageProtection(false);
 	for (int client = 1; client <= MaxClients; client++)
 	{

@@ -115,17 +115,6 @@ bool IsRestoreFirstMap()
 	return IsRestoreIntroPlaying();
 }
 
-void AddRestoreIntroOutputs(int viewControl, const char[] director)
-{
-	char output[192];
-	Format(output, sizeof(output), "OnUser1 %s:ReleaseSurvivorPositions::0:-1", director);
-	SetVariantString(output);
-	AcceptEntityInput(viewControl, "AddOutput");
-	Format(output, sizeof(output), "OnUser1 %s:FinishIntro::0:-1", director);
-	SetVariantString(output);
-	AcceptEntityInput(viewControl, "AddOutput");
-}
-
 bool HasRestoreIntroEntities()
 {
 	if (FindEntityByClassname(-1, "point_viewcontrol_survivor") != -1
@@ -154,12 +143,6 @@ void TrySkipRestoreIntro()
 	int director = FindEntityByClassname(-1, "info_director");
 	if (director == -1)
 		return;
-	char directorName[64];
-	directorName[0] = '\0';
-	if (HasEntProp(director, Prop_Data, "m_iName"))
-		GetEntPropString(director, Prop_Data, "m_iName", directorName, sizeof(directorName));
-	if (directorName[0] == '\0')
-		strcopy(directorName, sizeof(directorName), "director");
 
 	int controls;
 	for (int kind = 0; kind < 2; kind++)
@@ -168,20 +151,19 @@ void TrySkipRestoreIntro()
 		while ((entity = FindEntityByClassname(entity, kind == 0 ? "point_viewcontrol_survivor" : "point_viewcontrol_multiplayer")) != -1)
 		{
 			controls++;
-			AddRestoreIntroOutputs(entity, directorName);
-			AcceptEntityInput(entity, "FireUser1");
-			SetVariantString("!self");
-			AcceptEntityInput(entity, "StartMovement");
+			// StartMovement restarts the camera animation. Disable the active
+			// camera before asking the director to end and release the intro.
+			AcceptEntityInput(entity, "Disable");
 		}
 	}
 	// Release through the director even when view controls exist. A player can
 	// remain parented to an info_survivor_position after the camera is skipped.
 	// CTerrorPlayer::SetPlayerPositionEntity(NULL) teleports to that position
 	// entity, so a later map release would otherwise overwrite our saved origin.
-	AcceptEntityInput(director, "ReleaseSurvivorPositions");
 	AcceptEntityInput(director, "FinishIntro");
+	AcceptEntityInput(director, "ReleaseSurvivorPositions");
 	g_RestoreIntroSkipIssued = true;
-	DebugMessage("恢复时尝试跳过开场动画，第 %d 次，镜头实体 %d 个，并直接请求导演释放幸存者位置。", g_RestoreIntroSkipAttempts, controls);
+	DebugMessage("恢复时关闭开场镜头并结束 intro，第 %d 次，镜头实体 %d 个；等待导演释放幸存者位置。", g_RestoreIntroSkipAttempts, controls);
 }
 
 public void Event_RestoreIntroStarted(Event event, const char[] name, bool dontBroadcast)
@@ -189,7 +171,9 @@ public void Event_RestoreIntroStarted(Event event, const char[] name, bool dontB
 	if (!g_RestoreIntroPending)
 		return;
 	g_RestoreIntroObserved = true;
-	DebugMessage("收到开场动画开始事件，开始跳过并等待幸存者位置释放。");
+	g_RestoreIntroReady = false;
+	g_RestoreIntroSkipIssued = false;
+	DebugMessage("收到实际开场动画开始事件，清除过早释放状态并重新尝试跳过。");
 	TrySkipRestoreIntro();
 }
 
@@ -198,11 +182,22 @@ public Action Timer_RestoreIntroSkip(Handle timer)
 	if (!g_RestoreIntroPending || g_RestoreIntroReady)
 		return Plugin_Stop;
 	g_RestoreIntroSkipAttempts++;
+	if (IsRestoreIntroPlaying() && !g_RestoreIntroObserved)
+	{
+		g_RestoreIntroObserved = true;
+		g_RestoreIntroReady = false;
+		g_RestoreIntroSkipIssued = false;
+		DebugMessage("检测到导演实际进入 intro，开始跳过并等待最终释放。");
+	}
 	TrySkipRestoreIntro();
 	// The normal path is L4D_OnReleaseSurvivorPositions. This fallback covers
 	// maps whose intro entities do not call that forward after being skipped.
-	if (g_RestoreIntroSkipAttempts >= 25 && !IsRestoreIntroPlaying()
-		&& (g_RestoreIntroObserved || g_RestoreIntroSkipIssued || !HasRestoreIntroEntities()))
+	bool introPlaying = IsRestoreIntroPlaying();
+	bool hasIntroEntities = HasRestoreIntroEntities();
+	bool actualIntroObserved = g_RestoreIntroObserved || introPlaying;
+	if (g_RestoreIntroSkipAttempts >= 25 && !introPlaying
+		&& (!IsRestoreFirstMap() || !hasIntroEntities || actualIntroObserved)
+		&& (actualIntroObserved || !hasIntroEntities))
 	{
 		g_RestoreIntroReady = true;
 		DebugMessage("开场动画已结束但没有收到释放位置回调，使用安全回退继续恢复。\x01");
@@ -217,17 +212,86 @@ public void L4D_OnFinishIntro()
 {
 	if (!g_RestoreIntroPending)
 		return;
-	g_RestoreIntroObserved = true;
-	DebugMessage("Left 4 DHooks 报告开场动画结束，等待导演释放幸存者位置。");
+	// The map can call FinishIntro during startup before it starts the actual
+	// first-map camera sequence. Only gameinstructor_nodraw or IsInIntro marks
+	// that sequence as observed.
+	DebugMessage("Left 4 DHooks 报告 intro 结束，仍等待确认实际开场已开始并释放位置。");
+}
+
+public void L4D_OnForceSurvivorPositions_Pre()
+{
+	if (!g_RestoreIntroPositionGuardActive)
+		return;
+	if (g_CurrentMatchId != g_RestoreIntroPositionGuardMatch || GetGameTime() >= g_RestoreIntroPositionGuardUntil)
+	{
+		g_RestoreIntroPositionGuardActive = false;
+		g_RestoreLateForcePending = false;
+		return;
+	}
+	g_RestoreLateForcePending = true;
+	DebugMessage("恢复后的地图开场又固定了幸存者位置，将在导演释放后重新应用记录点坐标。");
+	CreateTimer(0.1, Timer_CancelLateIntroPositionForce, g_RestoreIntroPositionGuardToken, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void L4D_OnReleaseSurvivorPositions()
 {
+	if (g_RestoreIntroPositionGuardActive && g_RestoreLateForcePending
+		&& g_CurrentMatchId == g_RestoreIntroPositionGuardMatch
+		&& GetGameTime() < g_RestoreIntroPositionGuardUntil)
+	{
+		g_RestoreLateForcePending = false;
+		CreateTimer(0.1, Timer_ReapplyRestoredPositions, g_RestoreIntroPositionGuardToken, TIMER_FLAG_NO_MAPCHANGE);
+	}
 	if (!g_RestoreIntroPending)
 		return;
+	if (IsRestoreFirstMap() && HasRestoreIntroEntities()
+		&& (!g_RestoreIntroObserved || IsRestoreIntroPlaying()))
+	{
+		DebugMessage("忽略实际开场开始前或 intro 仍播放时的位置释放回调。");
+		return;
+	}
 	g_RestoreIntroGateInitialized = true;
 	g_RestoreIntroReady = true;
 	DebugMessage("导演已释放幸存者位置，记录点恢复可以开始。");
+}
+
+public Action Timer_ReapplyRestoredPositions(Handle timer, any token)
+{
+	if (!g_RestoreIntroPositionGuardActive || token != g_RestoreIntroPositionGuardToken
+		|| g_CurrentMatchId != g_RestoreIntroPositionGuardMatch
+		|| GetGameTime() >= g_RestoreIntroPositionGuardUntil)
+		return Plugin_Stop;
+	int restored = ReapplyRestoredPlayerPositions();
+	DebugMessage("地图开场再次释放幸存者后，记录点位置复核完成，重新安置 %d 名玩家。", restored);
+	return Plugin_Stop;
+}
+
+public Action Timer_CancelLateIntroPositionForce(Handle timer, any token)
+{
+	if (!g_RestoreIntroPositionGuardActive || token != g_RestoreIntroPositionGuardToken
+		|| !g_RestoreLateForcePending || g_CurrentMatchId != g_RestoreIntroPositionGuardMatch
+		|| GetGameTime() >= g_RestoreIntroPositionGuardUntil)
+		return Plugin_Stop;
+	int director = FindEntityByClassname(-1, "info_director");
+	if (director == -1)
+	{
+		DebugMessage("检测到地图再次固定起始位置，但找不到 info_director，等待地图释放回调。");
+		return Plugin_Stop;
+	}
+	AcceptEntityInput(director, "FinishIntro");
+	AcceptEntityInput(director, "ReleaseSurvivorPositions");
+	DebugMessage("已再次结束延迟开场并释放起始位置绑定。");
+	return Plugin_Stop;
+}
+
+public Action Timer_EndRestoreIntroPositionGuard(Handle timer, any token)
+{
+	if (token != g_RestoreIntroPositionGuardToken)
+		return Plugin_Stop;
+	g_RestoreIntroPositionGuardActive = false;
+	g_RestoreLateForcePending = false;
+	g_RestoreIntroPositionGuardMatch = 0;
+	return Plugin_Stop;
 }
 
 public Action Timer_PendingRestore(Handle timer)
@@ -318,17 +382,51 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 		ServerCommand("changelevel %s", snapshotMap);
 		return;
 	}
+	bool guardLateIntroPositions = g_RestoreIntroPending
+		&& (g_RestoreIntroObserved || IsRestoreIntroPlaying());
 
+	DBResultSet players = QueryRestorePlayers(matchId, sequence);
+	if (players == null || players.RowCount == 0)
+	{
+		delete players;
+		ClearPendingRestore();
+		g_RestoreIntroPending = false;
+		g_RestoreInProgress = false;
+		PrintToChatAll("\x04[存档]\x01记录点 #%d 的玩家数据无法读取，已取消恢复。", sequence);
+		return;
+	}
+	RestorePlayerStates(players);
+	delete players;
+	if (g_RestorePointCount == 0)
+	{
+		ClearPendingRestore();
+		g_RestoreIntroPending = false;
+		g_RestoreInProgress = false;
+		PrintToChatAll("\x04[存档]\x01当前在线玩家不在记录点中，已取消恢复。");
+		return;
+	}
 	ResetReconnectCache();
 	ResetCampaignTotals();
 	// Any permitted explicit restore applies the selected team checkpoint.
-	// The checkpoint creator or an original participant need not be present.
-	// Personal player data still matches each player by SteamID.
+	// Offline personal snapshots remain stored, while only people saved online
+	// can provide team landing positions.
+	ResetRestoreButtonReplay();
+	// Match the original online roster to lifts once, before placing anyone.
 	RestoreWorldProgress(matchId, sequence);
-	RestorePlayers(matchId, sequence);
+	PlaceRestoredPlayers();
 	BringSurvivorBotsToTeam(matchId, sequence);
 	RestoreCheckpointStatistics(matchId, sequence);
 	RestoreEntities(matchId, sequence);
+	if (guardLateIntroPositions)
+	{
+		g_RestoreIntroPositionGuardToken++;
+		g_RestoreIntroPositionGuardActive = true;
+		g_RestoreLateForcePending = false;
+		g_RestoreIntroPositionGuardMatch = matchId;
+		g_RestoreIntroPositionGuardUntil = GetGameTime() + 15.0;
+		CreateTimer(15.0, Timer_EndRestoreIntroPositionGuard, g_RestoreIntroPositionGuardToken, TIMER_FLAG_NO_MAPCHANGE);
+		DebugMessage("开场位置复核已启用 15 秒，用于处理地图延迟执行的起始位置输出。");
+	}
 	ScheduleRestoreReapply(matchId, sequence);
 	SchedulePinnedPlayerRestore(matchId, sequence, 1.2);
 	SchedulePinnedPlayerRestore(matchId, sequence, 2.4);
@@ -388,7 +486,11 @@ public Action Timer_RestoreReapply(Handle timer, any token)
 	if (!g_DatabaseReady || g_CurrentMatchId != matchId || g_RestoreInProgress || g_RescuePending)
 		return Plugin_Stop;
 	if (g_CvarRestoreWorldProgress.BoolValue)
+	{
 		RestoreWorldProgress(matchId, sequence);
+		if (token == g_RestoreReapplyToken && g_CvarEnabled.BoolValue)
+			FinishLiftArrivals();
+	}
 	RestoreEntities(matchId, sequence, false);
 	DebugMessage("记录点 #%d 已完成延迟机关和感染者复核。", sequence);
 	return Plugin_Stop;
@@ -550,35 +652,51 @@ public void OnRestoreStatisticsFailure(Database database, any data, int numQueri
 	LogError("对局 %d 的统计快照事务失败（查询 %d）：%s", data, failIndex, error);
 }
 
-void RestorePlayers(int matchId, int sequence)
+DBResultSet QueryRestorePlayers(int matchId, int sequence)
+{
+	char query[768];
+	Format(query, sizeof(query), "SELECT steamid,x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,incap_count,revive_count,alive,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,game_stats,weapon1_script,weapon1_dual,incapacitated,hanging,pre_incap_health,pre_incap_buffer,pinned_class,charger_pummel,boomed_remaining,pin_x,pin_y,pin_z,third_strike,going_to_die FROM player_states WHERE match_id=%d AND seq=%d AND cache_only=0 ORDER BY steamid", matchId, sequence);
+	DBResultSet result = SQL_Query(g_Database, query);
+	if (result == null)
+	{
+		char error[256];
+		SQL_GetError(g_Database, error, sizeof(error));
+		LogError("读取对局 %d 记录点 %d 的玩家数据失败，%s", matchId, sequence, error);
+	}
+	return result;
+}
+
+void RestorePlayerStates(DBResultSet result)
 {
 	g_RestorePointCount = 0;
 	g_RestoreOldCount = 0;
 	g_RestoreConnectedCount = 0;
 	for (int client = 1; client <= MaxClients; client++)
 	{
+		g_RestorePositionUserIds[client] = 0;
+		g_RestorePositionTargetSaved[client] = false;
+		g_RestorePositionOnLift[client] = false;
+	}
+	for (int client = 1; client <= MaxClients; client++)
+	{
 		if (!IsHumanClient(client))
 			continue;
-		CancelRestoreSurvivorConditionTimers(client);
-		// An explicitly chosen checkpoint takes precedence over live reconnect data.
-		g_ReconnectPending[client] = false;
 		g_RestoreConnectedClients[g_RestoreConnectedCount] = client;
 		g_RestoreConnectedCount++;
 	}
 
-	char query[512];
-	Format(query, sizeof(query), "SELECT steamid,x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,incap_count,revive_count,alive,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,game_stats,weapon1_script,weapon1_dual,incapacitated,hanging,pre_incap_health,pre_incap_buffer,pinned_class,charger_pummel,boomed_remaining,pin_x,pin_y,pin_z,third_strike,going_to_die FROM player_states WHERE match_id=%d AND seq=%d AND cache_only=0 ORDER BY steamid", matchId, sequence);
-	DBResultSet result = SQL_Query(g_Database, query);
-	if (result == null)
-	{
-		LogError("读取对局 %d 记录点 %d 的玩家数据失败。", matchId, sequence);
-		return;
-	}
 	char steamid[32];
 	while (g_RestorePointCount < MAXPLAYERS && result.FetchRow())
 	{
 		result.FetchString(0, steamid, sizeof(steamid));
+		int client = FindClientBySteamId(steamid);
+		if (client <= 0)
+			continue;
+		CancelRestoreSurvivorConditionTimers(client);
+		// An explicitly chosen checkpoint takes precedence over live reconnect data.
+		g_ReconnectPending[client] = false;
 		int targetIndex = g_RestorePointCount++;
+		g_RestorePointLift[targetIndex] = 0;
 		for (int i = 0; i < 3; i++)
 			g_RestorePointOrigins[targetIndex][i] = result.FetchFloat(i + 1);
 		g_RestorePointAngles[targetIndex][0] = result.FetchFloat(4);
@@ -587,9 +705,6 @@ void RestorePlayers(int matchId, int sequence)
 		for (int i = 0; i < 3; i++)
 			g_RestorePointVelocities[targetIndex][i] = result.FetchFloat(i + 6);
 
-		int client = FindClientBySteamId(steamid);
-		if (client <= 0)
-			continue;
 		char gameStats[MAX_GAME_STATS_SERIALIZED];
 		result.FetchString(28, gameStats, sizeof(gameStats));
 		if (gameStats[0] == '\0')
@@ -637,7 +752,10 @@ void RestorePlayers(int matchId, int sequence)
 		ScheduleRestoreSurvivorCondition(client, shouldBeIncapacitated, thirdStrike, goingToDie, 0.2);
 		ScheduleRestoreSurvivorCondition(client, shouldBeIncapacitated, thirdStrike, goingToDie, 0.8);
 	}
-	result.Close();
+}
+
+void PlaceRestoredPlayers()
+{
 	if (g_RestorePointCount <= 0)
 		return;
 
@@ -657,6 +775,7 @@ void RestorePlayers(int matchId, int sequence)
 			if (area != Address_Null)
 				L4D_FindRandomSpot(area, position);
 			TeleportToValidRestorePosition(g_RestoreConnectedClients[i], position, NULL_VECTOR, NULL_VECTOR);
+			StoreRestoredPlayerPosition(g_RestoreConnectedClients[i]);
 		}
 		return;
 	}
@@ -666,16 +785,49 @@ void RestorePlayers(int matchId, int sequence)
 	{
 		int client = g_RestoreConnectedClients[i];
 		int oldIndex = FindRestoreOldIndex(client);
+		int slot;
 		if (oldIndex >= 0)
+			slot = g_RestoreOldTargetIndices[oldIndex];
+		else
 		{
-			int slot = g_RestoreOldTargetIndices[oldIndex];
-			TeleportToValidRestorePosition(client, g_RestorePointOrigins[slot], g_RestorePointAngles[slot], g_RestorePointVelocities[slot]);
-			continue;
+			slot = g_RestoreOldCount > 0 ? g_RestoreOldTargetIndices[guest % g_RestoreOldCount] : guest % g_RestorePointCount;
+			guest++;
 		}
-		int slot = g_RestoreOldCount > 0 ? g_RestoreOldTargetIndices[guest % g_RestoreOldCount] : guest % g_RestorePointCount;
-		TeleportToValidRestorePosition(client, g_RestorePointOrigins[slot], g_RestorePointAngles[slot], NULL_VECTOR);
-		guest++;
+		if (!LandLiftPassenger(client, slot))
+			TeleportToValidRestorePosition(client, g_RestorePointOrigins[slot], g_RestorePointAngles[slot], oldIndex >= 0 ? g_RestorePointVelocities[slot] : NULL_VECTOR);
+		StoreRestoredPlayerPosition(client);
 	}
+}
+
+void StoreRestoredPlayerPosition(int client)
+{
+	if (!IsClientInGame(client))
+		return;
+	g_RestorePositionUserIds[client] = GetClientUserId(client);
+	g_RestorePositionTargetSaved[client] = true;
+	GetClientAbsOrigin(client, g_RestorePositionTargets[client]);
+	GetClientAbsAngles(client, g_RestorePositionTargetAngles[client]);
+}
+
+int ReapplyRestoredPlayerPositions()
+{
+	int restored;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!g_RestorePositionTargetSaved[client] || !IsClientInGame(client)
+			|| GetClientUserId(client) != g_RestorePositionUserIds[client] || GetClientTeam(client) != 2)
+			continue;
+		if (g_RestorePositionOnLift[client])
+		{
+			float stopped[3];
+			TeleportEntity(client, g_RestorePositionTargets[client], g_RestorePositionTargetAngles[client], stopped);
+		}
+		else
+			TeleportToValidRestorePosition(client, g_RestorePositionTargets[client], g_RestorePositionTargetAngles[client], NULL_VECTOR);
+		StoreRestoredPlayerPosition(client);
+		restored++;
+	}
+	return restored;
 }
 
 void RestoreExtendedDeathState(int client, bool thirdStrike, bool goingToDie)
@@ -923,22 +1075,7 @@ void TeleportToValidRestorePosition(int client, const float requested[3], const 
 		return;
 	}
 	TeleportEntity(client, origin, angles, velocity);
-	if (IsPlayerAlive(client))
-		L4D_WarpToValidPositionIfStuck(client);
-
-	float actual[3];
-	GetClientAbsOrigin(client, actual);
-	Address area = view_as<Address>(L4D_GetNearestNavArea(actual, 180.0, false, false, true, 2));
-	if (area != Address_Null)
-		return;
-
-	if (GetStartingSafeRoomPosition(origin))
-	{
-		TeleportEntity(client, origin, angles, NULL_VECTOR);
-		if (IsPlayerAlive(client))
-			L4D_WarpToValidPositionIfStuck(client);
-		DebugMessage("恢复落点未通过导航检查，玩家 %N 已改送本章起始安全屋。", client);
-	}
+	DebugMessage("玩家 %N 已传送到记录点校验坐标 (%.1f, %.1f, %.1f)。", client, origin[0], origin[1], origin[2]);
 }
 
 void RestoreInventory(int client, DBResultSet result)

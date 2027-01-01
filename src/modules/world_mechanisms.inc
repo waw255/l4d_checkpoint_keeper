@@ -19,6 +19,9 @@ bool ReadTravel(int entity, bool elevator, float &fraction, int &direction)
 	{
 		if (!ReadWorldVector(entity, "m_bottomFloorPosition", start) || !ReadWorldVector(entity, "m_topFloorPosition", end))
 			return false;
+		// The floor markers do not have to be on the shaft centerline.
+		start[0] = end[0] = position[0];
+		start[1] = end[1] = position[1];
 	}
 	else if (!ReadWorldVector(entity, "m_vecPosition1", start) || !ReadWorldVector(entity, "m_vecPosition2", end))
 		return false;
@@ -105,6 +108,8 @@ bool CaptureMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 			row.Set(WorldPropFraction, RoundToNearest(fraction * 10000.0));
 			row.Set(WorldPropDirection, direction);
 			ReadWorldVector(entity, "m_vecOrigin", row.origin);
+			if (kind == MechanismElevator)
+				CaptureLiftDestination(entity, row);
 		}
 	}
 	if (kind == MechanismBreakable && ReadWorldInt(entity, "m_iHealth", value) && value > 0)
@@ -201,6 +206,8 @@ void RestoreTravel(int entity, bool elevator, SavedWorldEntity row)
 		return;
 	float target = float(row.properties[WorldPropFraction]) / 10000.0;
 	if (target < 0.0 || target > 1.0)
+		return;
+	if (RestoreOccupiedLift(entity, elevator, row))
 		return;
 	// A direct move is stable across repeated restore passes and cannot fire a
 	// map output that sends the mechanism back in the opposite direction.

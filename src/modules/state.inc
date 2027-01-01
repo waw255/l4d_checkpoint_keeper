@@ -54,6 +54,7 @@ enum
 	WorldPropDirection,
 	WorldPropCollision,
 	WorldPropCounter,
+	WorldPropLiftTargetZ,
 	WorldPropCount = 12
 }
 
@@ -178,7 +179,12 @@ bool g_RestoreIntroGateInitialized;
 bool g_RestoreIntroReady;
 bool g_RestoreIntroObserved;
 bool g_RestoreIntroSkipIssued;
+bool g_RestoreIntroPositionGuardActive;
+bool g_RestoreLateForcePending;
 int g_RestoreIntroSkipAttempts;
+int g_RestoreIntroPositionGuardToken;
+int g_RestoreIntroPositionGuardMatch;
+float g_RestoreIntroPositionGuardUntil;
 bool g_RestoreVoteInProgress;
 bool g_VoteSaveSpecial;
 int g_VoteSaveInitiator;
@@ -191,6 +197,8 @@ bool g_DirectorNoSpecialsPrevious;
 bool g_DirectorNoSpecialsSavedForRun;
 bool g_EntityMoveTypeSaved[MAX_TRACKED_ENTITIES];
 bool g_EntityFreezeYielded[MAX_TRACKED_ENTITIES];
+bool g_EntityNextBotFreezeFlagSaved[MAX_TRACKED_ENTITIES];
+int g_EntityNextBotFreezeFlag[MAX_TRACKED_ENTITIES];
 bool g_SurvivorDamageSaved[MAXPLAYERS + 1];
 bool g_SurvivorDamageYielded[MAXPLAYERS + 1];
 bool g_ProtectionBufferPaused[MAXPLAYERS + 1];
@@ -269,9 +277,13 @@ int g_RestoreConnectedCount;
 int g_RestoreOldClients[MAXPLAYERS + 1];
 int g_RestoreOldTargetIndices[MAXPLAYERS + 1];
 int g_RestoreConnectedClients[MAXPLAYERS + 1];
+int g_RestorePositionUserIds[MAXPLAYERS + 1];
+bool g_RestorePositionTargetSaved[MAXPLAYERS + 1];
 float g_RestorePointOrigins[MAXPLAYERS + 1][3];
 float g_RestorePointAngles[MAXPLAYERS + 1][3];
 float g_RestorePointVelocities[MAXPLAYERS + 1][3];
+float g_RestorePositionTargets[MAXPLAYERS + 1][3];
+float g_RestorePositionTargetAngles[MAXPLAYERS + 1][3];
 int g_RestoreReapplyToken;
 int g_RestoreReapplyTokens[8];
 int g_RestoreReapplyMatch[8];

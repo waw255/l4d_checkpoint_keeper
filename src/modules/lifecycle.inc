@@ -116,10 +116,16 @@ public void OnMapStart()
 	g_CarryReconnectCache = false;
 	g_ProtectionActive = false;
 	g_ProtectionGamePaused = false;
+	g_RestoreIntroPositionGuardActive = false;
+	g_RestoreLateForcePending = false;
+	g_RestoreIntroPositionGuardMatch = 0;
+	g_RestoreIntroPositionGuardUntil = 0.0;
 	for (int entity = 0; entity < MAX_TRACKED_ENTITIES; entity++)
 	{
 		g_EntityMoveTypeSaved[entity] = false;
 		g_EntityFreezeYielded[entity] = false;
+		g_EntityNextBotFreezeFlagSaved[entity] = false;
+		g_EntityNextBotFreezeFlag[entity] = 0;
 		g_ProtectionProjectileTimerPaused[entity] = false;
 		g_ProtectionProjectileTimerRemaining[entity] = 0.0;
 	}
@@ -128,6 +134,8 @@ public void OnMapStart()
 		if (!carryReconnectCache)
 			g_ReconnectPending[client] = false;
 		g_ProtectionPlayerWasInside[client] = false;
+		g_RestorePositionUserIds[client] = 0;
+		g_RestorePositionTargetSaved[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
 		g_ProtectionBufferPaused[client] = false;
 		g_ProtectionITPaused[client] = false;
@@ -136,6 +144,8 @@ public void OnMapStart()
 		g_SurvivorDamageYielded[client] = false;
 		g_EntityMoveTypeSaved[client] = false;
 		g_EntityFreezeYielded[client] = false;
+		g_EntityNextBotFreezeFlagSaved[client] = false;
+		g_EntityNextBotFreezeFlag[client] = 0;
 	}
 	g_LastSnapshotAt = GetTime();
 	g_LastSnapshotAttemptAt = 0;
@@ -237,6 +247,8 @@ public void OnClientPutInServer(int client)
 		g_RestorePreIncapHealth[client] = 0;
 		g_RestorePreIncapBuffer[client] = 0;
 		g_ProtectionPlayerWasInside[client] = false;
+		g_RestorePositionUserIds[client] = 0;
+		g_RestorePositionTargetSaved[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
 		g_ProtectionBufferPaused[client] = false;
 		g_ProtectionITPaused[client] = false;
@@ -245,6 +257,10 @@ public void OnClientPutInServer(int client)
 		g_SurvivorDamageYielded[client] = false;
 		g_EntityMoveTypeSaved[client] = false;
 		g_EntityFreezeYielded[client] = false;
+		g_EntityNextBotFreezeFlagSaved[client] = false;
+		g_EntityNextBotFreezeFlag[client] = 0;
+		g_RestorePositionUserIds[client] = 0;
+		g_RestorePositionTargetSaved[client] = false;
 	}
 	if (client > 0 && !IsFakeClient(client) && !g_RescuePending)
 	{
@@ -285,6 +301,8 @@ public void OnClientDisconnect(int client)
 		g_ProtectionBufferPaused[client] = false;
 		g_ProtectionITPaused[client] = false;
 		g_ProtectionITRemaining[client] = 0.0;
+		g_RestorePositionUserIds[client] = 0;
+		g_RestorePositionTargetSaved[client] = false;
 	}
 	if (client <= 0 || client > MaxClients || IsFakeClient(client) || g_RescuePending || !g_DatabaseReady || g_CurrentMatchId <= 0)
 		return;
@@ -368,6 +386,8 @@ public void OnEntityDestroyed(int entity)
 	{
 		g_EntityMoveTypeSaved[entity] = false;
 		g_EntityFreezeYielded[entity] = false;
+		g_EntityNextBotFreezeFlagSaved[entity] = false;
+		g_EntityNextBotFreezeFlag[entity] = 0;
 		g_ProtectionProjectileTimerPaused[entity] = false;
 		g_ProtectionProjectileTimerRemaining[entity] = 0.0;
 	}

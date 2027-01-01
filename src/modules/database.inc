@@ -44,9 +44,9 @@ bool MigrateDatabase()
 	}
 	int previousVersion = version.FetchInt(0);
 	delete version;
-	if (previousVersion > 18)
+	if (previousVersion > 19)
 	{
-		LogError("数据库版本 %d 高于插件支持的版本 18，已停止加载。", previousVersion);
+		LogError("数据库版本 %d 高于插件支持的版本 19，已停止加载。", previousVersion);
 		return false;
 	}
 	if (!TableHasColumn("matches", "last_seq") && !SQL_FastQuery(g_Database, "ALTER TABLE matches ADD COLUMN last_seq INTEGER NOT NULL DEFAULT 0"))
@@ -174,7 +174,7 @@ bool MigrateDatabase()
 	Format(manualTierMigration, sizeof(manualTierMigration), "UPDATE checkpoints SET archive_tier=3 WHERE archive_tier=0 AND (flags & %d)<>0 AND (flags & %d)=0", SNAPSHOT_FLAG_ADMIN, SNAPSHOT_FLAG_SAFE_ROOM);
 	if (previousVersion < 16 && !SQL_FastQuery(g_Database, manualTierMigration))
 		return false;
-	return SQL_FastQuery(g_Database, "PRAGMA user_version=18;");
+	return SQL_FastQuery(g_Database, "PRAGMA user_version=19;");
 }
 
 bool EnsureRestoreStateColumns(const char[] table, bool playerTable)

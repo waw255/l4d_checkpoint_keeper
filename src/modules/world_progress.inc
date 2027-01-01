@@ -1,6 +1,15 @@
 #include "world_registry.inc"
+#include "world_lifts.inc"
 #include "world_mechanisms.inc"
 #include "world_bridge.inc"
+
+StringMap g_RestoreReplayedButtons;
+
+void ResetRestoreButtonReplay()
+{
+	delete g_RestoreReplayedButtons;
+	g_RestoreReplayedButtons = new StringMap();
+}
 
 public Action Command_WorldPreview(int client, int args)
 {
@@ -44,7 +53,30 @@ bool TracksRemoval(MechanismKind kind, const char[] classname)
 {
 	return kind == MechanismButton || kind == MechanismBarrier || kind == MechanismBreakable
 		|| kind == MechanismNav || kind == MechanismBrushDoor || kind == MechanismPropDoor
+		// Named dynamic models are registered by IndexWorldMechanisms and may
+		// represent doors or obstacles that map I/O removes with Kill.
+		|| kind == MechanismModel
 		|| StrEqual(classname, "trigger_once") || StrEqual(classname, "logic_relay");
+}
+
+void RestoreRemovedButton(int entity, int hammerId)
+{
+	char key[16];
+	IntToString(hammerId, key, sizeof(key));
+	bool replayed;
+	if (g_RestoreReplayedButtons != null && g_RestoreReplayedButtons.GetValue(key, replayed))
+		return;
+	if (g_RestoreReplayedButtons == null)
+		g_RestoreReplayedButtons = new StringMap();
+	g_RestoreReplayedButtons.SetValue(key, true);
+
+	// Replay the map's own output chain so related doors, clips and triggers
+	// reach the state captured by the checkpoint. Lock immediately to keep
+	// delayed restore passes from firing the one-shot button twice.
+	SetMechanismLock(entity, false);
+	AcceptEntityInput(entity, "Press");
+	SetMechanismLock(entity, true);
+	DebugMessage("已重放记录点中已消耗按钮 %d 的 Press 输出。", hammerId);
 }
 
 int MechanismPriority(int entity, MechanismKind kind, SavedWorldEntity initial, SavedWorldEntity row)
@@ -209,9 +241,12 @@ void RestoreWorldProgress(int matchId, int sequence)
 		{
 			if (entity != -1)
 			{
-				if (kind == MechanismNav)
+				if (kind == MechanismButton)
+					RestoreRemovedButton(entity, row.hammerId);
+				else if (kind == MechanismNav)
 					AcceptEntityInput(entity, "UnblockNav");
-				RemoveEntity(entity);
+				else
+					RemoveEntity(entity);
 			}
 			else if (live.ContainsKey(key))
 			{

@@ -150,6 +150,51 @@ class AIStateTests(unittest.TestCase):
         registry = (MODULES / "world_registry.inc").read_text(encoding="utf-8")
         self.assertIn("delete g_SavedWorldEntities;", registry)
 
+    def test_team_query_fits_buffer_and_uses_only_online_slots(self):
+        source = (MODULES / "restore.inc").read_text(encoding="utf-8")
+        loader = source.split("DBResultSet QueryRestorePlayers(", 1)[1].split(
+            "void RestorePlayerStates(", 1)[0]
+        size = int(re.search(r"char query\[(\d+)\]", loader).group(1))
+        template = re.search(r'"(SELECT steamid,x,y,z,[^"]+)"', loader).group(1)
+        key = (2147483647, 2147483647)
+        statement = template % key
+        self.assertLess(len(statement.encode()), size)
+        self.db.execute("INSERT INTO matches(id,created_at,map) VALUES(?,1,'chapter')", key[:1])
+        self.db.execute("INSERT INTO checkpoints(match_id,seq,created_at,map) "
+                        "VALUES(?,?,2,'chapter')", key)
+        values = {row[1]: 0 for row in self.db.execute("PRAGMA table_info(player_states)")
+                  if row[3] and row[4] is None}
+        values.update(match_id=key[0], seq=key[1], x=10, y=20, z=30)
+        for cached in (0, 1):
+            values.update(steamid=str(cached), cache_only=cached)
+            self.db.execute(f"INSERT INTO player_states({','.join(values)}) "
+                            f"VALUES({','.join('?' for _ in values)})", tuple(values.values()))
+        # A database with extra columns left by the former platform build
+        # must yield the same positions and result indexes as a clean one.
+        for extra in (False, True):
+            if extra:
+                self.db.execute("ALTER TABLE player_states ADD COLUMN ground_dx REAL DEFAULT 0")
+            rows = self.db.execute(statement).fetchall()
+            self.assertEqual([row[:4] for row in rows], [("0", 10, 20, 30)])
+            self.assertEqual(len(rows[0]), 43)
+        self.assertIn("players == null || players.RowCount == 0", source)
+
+    def test_lift_arrival_uses_world_snapshot_and_final_pass(self):
+        world = (MODULES / "world_mechanisms.inc").read_text(encoding="utf-8")
+        lift = (MODULES / "world_lifts.inc").read_text(encoding="utf-8")
+        restore = (MODULES / "restore.inc").read_text(encoding="utf-8")
+        self.assertIn("CaptureLiftDestination(entity, row)", world)
+        self.assertIn('"m_destinationFloorPosition"', lift)
+        self.assertIn('row.Set(WorldPropLiftTargetZ, view_as<int>(destination))', lift)
+        self.assertIn("height = view_as<float>(row.properties[WorldPropLiftTargetZ])", lift)
+        self.assertIn("g_RestorePointOrigins[slot][2] = target[2] + delta[2]", lift)
+        self.assertIn("LiftSlotForReference(ref) != slot", lift)
+        self.assertIn('FireEntityOutput(entity, "OnReachedBottom", entity)', lift)
+        self.assertIn('FireEntityOutput(entity, "OnReachedTop", entity)', lift)
+        self.assertNotIn("SQL_Query", lift)
+        self.assertIn("if (!LandLiftPassenger(client, slot))", restore)
+        self.assertRegex(restore, r"token == g_RestoreReapplyToken[^\n]*\n\s*FinishLiftArrivals\(\)")
+
 
 if __name__ == "__main__":
     unittest.main()
