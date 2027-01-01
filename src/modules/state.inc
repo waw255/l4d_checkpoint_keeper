@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.24"
+#define PLUGIN_VERSION "0.6.25"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
@@ -56,6 +56,10 @@ enum
 	WorldPropCollision,
 	WorldPropCounter,
 	WorldPropLiftTargetZ,
+	WorldPropGasCanPours = WorldPropLiftTargetZ,
+	WorldPropFinaleStage = WorldPropFraction,
+	WorldPropFinaleScavengeScore = WorldPropDirection,
+	WorldPropFinaleScavengeScoreIndex = WorldPropCollision,
 	WorldPropCount = 12
 }
 
@@ -275,6 +279,15 @@ char g_MenuChapterMap[MAXPLAYERS + 1][64];
 int g_RestorePointCount;
 bool g_RestorePointAlive[MAXPLAYERS + 1];
 StringMap g_RestoreLiftExclusions;
+int g_GasCanPourCount;
+int g_RestoreGasCanPourTarget;
+int g_RestoreFinaleStage;
+int g_RestoreFinaleScavengeScore;
+int g_RestoreFinaleScavengeScoreIndex;
+bool g_RestoreFinaleProgressFound;
+bool g_RestoreFinaleScavengeScoreFound;
+bool g_RestoreFinaleProgressApplied;
+bool g_RestoreGasCanEventReplay;
 int g_RestoreOldCount;
 int g_RestoreConnectedCount;
 int g_RestoreOldClients[MAXPLAYERS + 1];

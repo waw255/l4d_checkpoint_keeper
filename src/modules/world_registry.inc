@@ -24,6 +24,7 @@ static const char g_MechanismClasses[][] =
 	"prop_door_rotating", "prop_door_rotating_checkpoint",
 	"logic_branch", "math_counter", "logic_relay", "logic_timer",
 	"trigger_once", "trigger_multiple", "trigger_finale", "trigger_hurt", "trigger_push",
+	"point_prop_use_target", "weapon_scavenge_item_spawn",
 	"func_brush", "func_playerinfected_clip", "func_clip_vphysics",
 	"func_nav_blocker", "func_breakable", "prop_dynamic", "prop_dynamic_override"
 };
@@ -46,6 +47,8 @@ MechanismKind GetMechanismKind(const char[] classname)
 		return MechanismCounter;
 	if (StrEqual(classname, "logic_timer") || StrEqual(classname, "logic_relay") || StrContains(classname, "trigger_") == 0)
 		return MechanismSwitch;
+	if (StrEqual(classname, "point_prop_use_target") || StrEqual(classname, "weapon_scavenge_item_spawn"))
+		return MechanismSwitch;
 	if (StrEqual(classname, "func_brush") || StrEqual(classname, "func_playerinfected_clip") || StrEqual(classname, "func_clip_vphysics"))
 		return MechanismBarrier;
 	if (StrEqual(classname, "func_nav_blocker"))
@@ -61,6 +64,7 @@ StringMap g_ObservedMechanisms;
 StringMap g_FiredMechanismOutputs;
 StringMap g_FiredMechanismOutputOrder;
 StringMap g_FiredMechanismOutputDelay;
+StringMap g_FiredMechanismOutputCount;
 StringMap g_RestoreReplayedOutputs;
 int g_MechanismOutputSequence;
 float g_WorldPendingOutputUntil;
@@ -77,7 +81,18 @@ void ResetWorldTracking()
 	g_FiredMechanismOutputOrder = new StringMap();
 	delete g_FiredMechanismOutputDelay;
 	g_FiredMechanismOutputDelay = new StringMap();
+	delete g_FiredMechanismOutputCount;
+	g_FiredMechanismOutputCount = new StringMap();
 	g_MechanismOutputSequence = 0;
+	g_GasCanPourCount = 0;
+	g_RestoreGasCanPourTarget = 0;
+	g_RestoreFinaleStage = 0;
+	g_RestoreFinaleScavengeScore = 0;
+	g_RestoreFinaleScavengeScoreIndex = 0;
+	g_RestoreFinaleProgressFound = false;
+	g_RestoreFinaleScavengeScoreFound = false;
+	g_RestoreFinaleProgressApplied = false;
+	g_RestoreGasCanEventReplay = false;
 	delete g_SavedWorldEntities;
 	g_SavedWorldEntities = null;
 	g_SavedWorldEntityCount = 0;
@@ -127,6 +142,12 @@ public void OnTrackedMechanismOutput(const char[] output, int caller, int activa
 		}
 		for (int field = 0; field < WorldPropCount; field++)
 			initial.properties[field] = 0;
+		if (StrEqual(callerClass, "point_prop_use_target")
+			|| StrEqual(callerClass, "weapon_scavenge_item_spawn"))
+		{
+			ReadWorldVector(caller, "m_vecOrigin", initial.origin);
+			ReadWorldVector(caller, "m_angRotation", initial.angles);
+		}
 		g_ObservedMechanisms.SetArray(key, initial, sizeof(initial));
 	}
 	if (g_ObservedMechanisms.ContainsKey(key))
@@ -140,12 +161,25 @@ public void OnTrackedMechanismOutput(const char[] output, int caller, int activa
 			g_MechanismOutputSequence = 1;
 		g_FiredMechanismOutputs.SetValue(key, true);
 		g_FiredMechanismOutputOrder.SetValue(key, g_MechanismOutputSequence);
+		int outputCount;
+		g_FiredMechanismOutputCount.GetValue(key, outputCount);
+		if (outputCount < 2147483647)
+			outputCount++;
+		g_FiredMechanismOutputCount.SetValue(key, outputCount);
 		int delayMs = RoundToCeil((delay > 0.0 ? delay : 0.0) * 1000.0);
 		int previousDelay;
 		if (!g_FiredMechanismOutputDelay.GetValue(key, previousDelay) || delayMs > previousDelay)
 			g_FiredMechanismOutputDelay.SetValue(key, delayMs);
 		DebugMessage("捕获交互机关输出：%s，Hammer ID=%d，实体=%d，延迟=%.3f 秒。", output, hammerId, caller, delay);
 	}
+}
+
+public void Event_GasCanPourCompleted(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_RestoreGasCanEventReplay)
+		return;
+	if (g_GasCanPourCount < 2147483647)
+		g_GasCanPourCount++;
 }
 
 public void OnObservedMapOutput(const char[] output, int caller, int activator, float delay)
@@ -203,6 +237,21 @@ bool WriteWorldInt(int entity, const char[] property, int value)
 	if (WorldSendPropIs(entity, property, PropField_Integer))
 	{
 		SetEntProp(entity, Prop_Send, property, value);
+		return true;
+	}
+	return false;
+}
+
+bool ReadWorldBool(int entity, const char[] property, int &value)
+{
+	if (HasEntProp(entity, Prop_Data, property))
+	{
+		value = GetEntProp(entity, Prop_Data, property);
+		return true;
+	}
+	if (HasEntProp(entity, Prop_Send, property))
+	{
+		value = GetEntProp(entity, Prop_Send, property);
 		return true;
 	}
 	return false;

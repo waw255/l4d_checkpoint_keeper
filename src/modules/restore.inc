@@ -511,7 +511,10 @@ public Action Timer_RestoreReapply(Handle timer, any token)
 		return Plugin_Stop;
 	}
 	if (g_CvarRestoreWorldProgress.BoolValue)
+	{
 		RestoreWorldProgress(matchId, sequence);
+		ReplaySavedFinaleProgress();
+	}
 	RestoreEntities(matchId, sequence, false);
 	DebugMessage("记录点 #%d 已完成延迟机关和感染者复核。", sequence);
 	return Plugin_Stop;

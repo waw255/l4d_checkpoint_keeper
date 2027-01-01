@@ -42,7 +42,8 @@ bool TracksRemoval(MechanismKind kind, const char[] classname)
 		// Named dynamic models are registered by IndexWorldMechanisms and may
 		// represent doors or obstacles that map I/O removes with Kill.
 		|| kind == MechanismModel
-		|| StrEqual(classname, "trigger_once") || StrEqual(classname, "logic_relay");
+		|| StrEqual(classname, "trigger_once") || StrEqual(classname, "logic_relay")
+		|| StrEqual(classname, "weapon_scavenge_item_spawn");
 }
 
 bool HasFiredMechanismOutput(const char[] key)
@@ -56,7 +57,9 @@ bool ShouldSaveMechanismOutput(MechanismKind kind, const char[] classname, const
 	if (!HasFiredMechanismOutput(key))
 		return false;
 	return kind == MechanismBreakable || StrEqual(classname, "trigger_once")
-		|| (kind == MechanismSwitch && StrEqual(classname, "logic_relay"));
+		|| (kind == MechanismSwitch && (StrEqual(classname, "logic_relay")
+			|| StrEqual(classname, "point_prop_use_target")
+			|| StrEqual(classname, "weapon_scavenge_item_spawn")));
 }
 
 void CaptureMechanismOutputState(const char[] key, SavedWorldEntity row)
@@ -66,6 +69,107 @@ void CaptureMechanismOutputState(const char[] key, SavedWorldEntity row)
 	row.propertyMask |= WORLD_OUTPUT_FIRED;
 	g_FiredMechanismOutputOrder.GetValue(key, row.properties[WorldPropLegacyReserved]);
 	g_FiredMechanismOutputDelay.GetValue(key, row.properties[WorldPropCounter]);
+	int outputCount;
+	if (g_FiredMechanismOutputCount.GetValue(key, outputCount))
+		row.Set(WorldPropGasCanPours, outputCount);
+}
+
+void InitializeSavedWorldEntity(SavedWorldEntity row, int hammerId, const char[] classname)
+{
+	row.hammerId = hammerId;
+	row.propertyMask = WORLD_TYPED;
+	strcopy(row.classname, sizeof(row.classname), classname);
+	for (int axis = 0; axis < 3; axis++)
+	{
+		row.origin[axis] = 0.0;
+		row.angles[axis] = 0.0;
+	}
+	for (int field = 0; field < WorldPropCount; field++)
+		row.properties[field] = 0;
+}
+
+bool ReadFinaleScavengeScore(int &score, int &index)
+{
+	if (!IsSupportedGameMode())
+		return false;
+	int round = GameRules_GetProp("m_nRoundNumber");
+	if (round < 1)
+		round = 1;
+	if (round > 5)
+		return false;
+	// CTerrorGameRules::IncrementScavengeTeamScore uses the survivor team
+	// slot in coop and realism, with two slots reserved per round.
+	index = (round - 1) * 2;
+	score = GameRules_GetProp("m_iScavengeTeamScore", 4, index);
+	return true;
+}
+
+void CaptureFinaleProgressRow(ArrayList rows)
+{
+	int stage = -1;
+	if (GetFeatureStatus(FeatureType_Native, "L4D2_GetCurrentFinaleStage") == FeatureStatus_Available)
+	{
+		int currentStage = L4D2_GetCurrentFinaleStage();
+		// Left 4 DHooks reports FINALE_NONE (18) outside an active finale.
+		if (currentStage != 18)
+			stage = currentStage;
+	}
+	int scavengeScore, scavengeScoreIndex;
+	bool hasScavengeScore = ReadFinaleScavengeScore(scavengeScore, scavengeScoreIndex);
+	if (stage < 0 && g_GasCanPourCount <= 0 && (!hasScavengeScore || scavengeScore <= 0))
+		return;
+
+	SavedWorldEntity row;
+	InitializeSavedWorldEntity(row, -1, "lck_finale_progress");
+	if (g_GasCanPourCount > 0)
+		row.Set(WorldPropGasCanPours, g_GasCanPourCount);
+	if (stage >= 0)
+		row.Set(WorldPropFinaleStage, stage);
+	if (hasScavengeScore)
+	{
+		row.Set(WorldPropFinaleScavengeScore, scavengeScore);
+		row.Set(WorldPropFinaleScavengeScoreIndex, scavengeScoreIndex);
+	}
+	rows.PushArray(row, sizeof(row));
+}
+
+void RemoveGasCanNearSpawner(const float origin[3])
+{
+	int match = -1;
+	float nearest = 80.0 * 80.0;
+	int entity = -1;
+	while ((entity = FindEntityByClassname(entity, "weapon_gascan")) != -1)
+	{
+		if (!IsValidEntity(entity))
+			continue;
+		int owner = -1;
+		if (HasEntProp(entity, Prop_Send, "m_hOwnerEntity"))
+			owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+		else if (HasEntProp(entity, Prop_Data, "m_hOwnerEntity"))
+			owner = GetEntPropEnt(entity, Prop_Data, "m_hOwnerEntity");
+		if (owner > 0 && owner <= MaxClients)
+			continue;
+		float position[3];
+		if (!ReadWorldVector(entity, "m_vecOrigin", position))
+			continue;
+		float distance = GetVectorDistance(position, origin, true);
+		if (distance < nearest)
+		{
+			nearest = distance;
+			match = entity;
+		}
+	}
+	if (match != -1 && IsValidEntity(match))
+		RemoveEntity(match);
+}
+
+void RestoreConsumedScavengeSpawn(int entity, SavedWorldEntity row)
+{
+	RemoveGasCanNearSpawner(row.origin);
+	if (entity != -1 && IsValidEntity(entity))
+		RemoveEntity(entity);
+	DebugMessage("油桶生成点 Hammer ID=%d 已按记录点拾取次数 %d 标记为消耗。", row.hammerId,
+		row.Has(WorldPropGasCanPours) ? row.properties[WorldPropGasCanPours] : 1);
 }
 
 void ReplaySavedLogicRelays(int matchId, int sequence, StringMap live)
@@ -173,16 +277,9 @@ void CaptureWorldProgress()
 		MechanismKind kind = GetMechanismKind(initial.classname);
 		int entity = LookupMechanism(live, key, initial.classname);
 		SavedWorldEntity row;
-		row.hammerId = initial.hammerId;
-		row.propertyMask = WORLD_TYPED;
-		strcopy(row.classname, sizeof(row.classname), initial.classname);
-		for (int axis = 0; axis < 3; axis++)
-		{
-			row.origin[axis] = 0.0;
-			row.angles[axis] = 0.0;
-		}
-		for (int field = 0; field < WorldPropCount; field++)
-			row.properties[field] = 0;
+		InitializeSavedWorldEntity(row, initial.hammerId, initial.classname);
+		row.origin = initial.origin;
+		row.angles = initial.angles;
 		int priority;
 		if (entity == -1)
 		{
@@ -212,6 +309,16 @@ void CaptureWorldProgress()
 		groups[priority].PushArray(row, sizeof(row));
 		candidates++;
 	}
+	ArrayList finaleProgress = new ArrayList(sizeof(SavedWorldEntity));
+	CaptureFinaleProgressRow(finaleProgress);
+	if (finaleProgress.Length > 0)
+	{
+		SavedWorldEntity row;
+		finaleProgress.GetArray(0, row, sizeof(row));
+		groups[0].PushArray(row, sizeof(row));
+		candidates++;
+	}
+	delete finaleProgress;
 	delete keys;
 	delete live;
 	for (int group = 0; group < sizeof(groups); group++)
@@ -248,6 +355,12 @@ void RestoreWorldProgress(int matchId, int sequence)
 {
 	if (!g_CvarRestoreWorldProgress.BoolValue)
 		return;
+	g_RestoreGasCanPourTarget = 0;
+	g_RestoreFinaleStage = -1;
+	g_RestoreFinaleScavengeScore = 0;
+	g_RestoreFinaleScavengeScoreIndex = 0;
+	g_RestoreFinaleProgressFound = false;
+	g_RestoreFinaleScavengeScoreFound = false;
 	char query[320];
 	Format(query, sizeof(query), "SELECT hammer_id,classname,property_mask,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,x,y,z,pitch,yaw FROM world_entity_states WHERE match_id=%d AND seq=%d ORDER BY hammer_id", matchId, sequence);
 	DBResultSet result = SQL_Query(g_Database, query);
@@ -292,10 +405,34 @@ void RestoreWorldProgress(int matchId, int sequence)
 		row.angles[0] = result.FetchFloat(WorldPropCount + 6);
 		row.angles[1] = result.FetchFloat(WorldPropCount + 7);
 		row.angles[2] = 0.0;
+		if (StrEqual(row.classname, "lck_finale_progress"))
+		{
+			if (row.Has(WorldPropGasCanPours))
+				g_RestoreGasCanPourTarget = row.properties[WorldPropGasCanPours];
+			if (row.Has(WorldPropFinaleStage))
+				g_RestoreFinaleStage = row.properties[WorldPropFinaleStage];
+			if (row.Has(WorldPropFinaleScavengeScore) && row.Has(WorldPropFinaleScavengeScoreIndex))
+			{
+				g_RestoreFinaleScavengeScore = row.properties[WorldPropFinaleScavengeScore];
+				g_RestoreFinaleScavengeScoreIndex = row.properties[WorldPropFinaleScavengeScoreIndex];
+				g_RestoreFinaleScavengeScoreFound = g_RestoreFinaleScavengeScoreIndex >= 0
+					&& g_RestoreFinaleScavengeScoreIndex < 10;
+			}
+			g_RestoreFinaleProgressFound = true;
+			processed++;
+			continue;
+		}
 		char key[16];
 		IntToString(row.hammerId, key, sizeof(key));
 		int entity = LookupMechanism(live, key, row.classname);
 		MechanismKind kind = GetMechanismKind(row.classname);
+		if (StrEqual(row.classname, "weapon_scavenge_item_spawn")
+			&& (row.propertyMask & WORLD_OUTPUT_FIRED) != 0)
+		{
+			RestoreConsumedScavengeSpawn(entity, row);
+			processed++;
+			continue;
+		}
 		if (g_RestoreLiftExclusions != null && g_RestoreLiftExclusions.ContainsKey(key))
 		{
 			processed++;
@@ -341,4 +478,63 @@ void RestoreWorldProgress(int matchId, int sequence)
 	DebugMessage("记录点 #%d 机关匹配 %d 项，缺失或冲突 %d 项，旧格式跳过 %d 项。", sequence, processed, missing, legacy);
 	if (processed == 0 && missing == 0)
 		PrintToChatAll("\x04[存档]\x01该记录点没有新版机关数据，保留当前地图机关状态。");
+}
+
+void ReplaySavedFinaleProgress()
+{
+	if (g_RestoreFinaleProgressApplied || !g_RestoreFinaleProgressFound)
+		return;
+
+	if (g_RestoreFinaleStage >= 0
+		&& GetFeatureStatus(FeatureType_Native, "L4D2_GetCurrentFinaleStage") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "L4D2_ChangeFinaleStage") == FeatureStatus_Available)
+	{
+		int currentStage = L4D2_GetCurrentFinaleStage();
+		if (currentStage != g_RestoreFinaleStage)
+		{
+			L4D2_ChangeFinaleStage(g_RestoreFinaleStage, "");
+			DebugMessage("终章阶段已从 %d 恢复到记录点阶段 %d。", currentStage, g_RestoreFinaleStage);
+		}
+	}
+
+	if (g_RestoreGasCanPourTarget > 0)
+	{
+		int userId;
+		for (int candidate = 1; candidate <= MaxClients; candidate++)
+		{
+			if (IsClientInGame(candidate) && GetClientTeam(candidate) == 2)
+			{
+				userId = GetClientUserId(candidate);
+				break;
+			}
+		}
+
+		int replayed;
+		g_RestoreGasCanEventReplay = true;
+		for (int i = 0; i < g_RestoreGasCanPourTarget; i++)
+		{
+			Event event = CreateEvent("gascan_pour_completed", true);
+			if (event == null)
+				break;
+			event.SetInt("userid", userId);
+			// Keep the event server-side so map scripts can rebuild their progress
+			// without replaying client achievements or HUD notifications.
+			FireEvent(event, true);
+			replayed++;
+		}
+		g_RestoreGasCanEventReplay = false;
+		DebugMessage("终章已重放 %d/%d 次已完成灌油事件。", replayed, g_RestoreGasCanPourTarget);
+	}
+	if (g_RestoreFinaleScavengeScoreFound)
+	{
+		int currentScore = GameRules_GetProp("m_iScavengeTeamScore", 4, g_RestoreFinaleScavengeScoreIndex);
+		if (currentScore != g_RestoreFinaleScavengeScore)
+		{
+			GameRules_SetProp("m_iScavengeTeamScore", g_RestoreFinaleScavengeScore, 4,
+				g_RestoreFinaleScavengeScoreIndex, true);
+			DebugMessage("原版灌油计数已从 %d 恢复为 %d（分数槽 %d）。", currentScore,
+				g_RestoreFinaleScavengeScore, g_RestoreFinaleScavengeScoreIndex);
+		}
+	}
+	g_RestoreFinaleProgressApplied = true;
 }

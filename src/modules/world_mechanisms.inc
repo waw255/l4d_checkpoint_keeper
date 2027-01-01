@@ -10,6 +10,8 @@ bool ReadMechanismDisabled(int entity, int &value)
 	char classname[64];
 	if (GetEntityClassname(entity, classname, sizeof(classname)))
 	{
+		if (StrEqual(classname, "trigger_finale"))
+			return ReadWorldBool(entity, "m_bDisabled", value);
 		// CFuncBrush leaves m_iDisabled at StartDisabled after TurnOn. Its
 		// effective state is the visibility flag, which TurnOn/TurnOff update.
 		if (StrEqual(classname, "func_brush") || StrEqual(classname, "func_playerinfected_clip"))
@@ -77,6 +79,19 @@ bool ReadCounterValue(int entity, float &value)
 bool CaptureMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 {
 	int value;
+	if (StrEqual(row.classname, "trigger_finale"))
+	{
+		if (ReadWorldInt(entity, "m_triggerState", value))
+			row.Set(WorldPropBranch, value);
+		if (ReadWorldBool(entity, "m_bDisabled", value))
+			row.Set(WorldPropDisabled, value);
+	}
+	if (StrEqual(row.classname, "point_prop_use_target")
+		|| StrEqual(row.classname, "weapon_scavenge_item_spawn"))
+	{
+		ReadWorldVector(entity, "m_vecOrigin", row.origin);
+		ReadWorldVector(entity, "m_angRotation", row.angles);
+	}
 	if (kind == MechanismButton || kind == MechanismBrushDoor || kind == MechanismPropDoor)
 	{
 		ReadWorldVector(entity, "m_vecOrigin", row.origin);
@@ -314,6 +329,19 @@ void RestoreMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 		SetVariantInt(row.properties[WorldPropBranch]);
 		AcceptEntityInput(entity, "SetValue");
 		DebugMessage("逻辑分支 %d 已恢复为 %d，未重放地图输出。", entity, row.properties[WorldPropBranch]);
+	}
+	if (StrEqual(row.classname, "trigger_finale") && row.Has(WorldPropBranch))
+	{
+		int target = row.properties[WorldPropBranch];
+		// The delayed callbacks and the player handle are not serialised. Resume
+		// either delay at the ready-to-use state so the map can run its normal flow.
+		if (target == 1)
+			target = 2;
+		else if (target == 3)
+			target = 2;
+		if (ReadWorldInt(entity, "m_triggerState", value) && value != target
+			&& WriteWorldInt(entity, "m_triggerState", target))
+			DebugMessage("终章触发器 %d 状态 %d → %d，已恢复为稳定阶段。", entity, value, target);
 	}
 	if (kind == MechanismCounter && row.Has(WorldPropCounter))
 	{

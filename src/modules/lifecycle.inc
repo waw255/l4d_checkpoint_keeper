@@ -53,7 +53,12 @@ public void OnPluginStart()
 	HookEntityOutput("trigger_once", "OnTrigger", OnTrackedMechanismOutput);
 	HookEntityOutput("func_breakable", "OnBreak", OnTrackedMechanismOutput);
 	HookEntityOutput("logic_relay", "OnTrigger", OnTrackedMechanismOutput);
+	HookEntityOutput("point_prop_use_target", "OnUseFinished", OnTrackedMechanismOutput);
+	HookEntityOutput("weapon_scavenge_item_spawn", "OnItemPickedUp", OnTrackedMechanismOutput);
 	HookEntityOutput("logic_relay", "OnSpawn", OnObservedMapOutput);
+	HookEntityOutput("trigger_finale", "FirstUseStart", OnObservedMapOutput);
+	HookEntityOutput("trigger_finale", "UseStart", OnObservedMapOutput);
+	HookEntityOutput("trigger_finale", "FinaleStart", OnObservedMapOutput);
 	// Track delayed map I/O that can overwrite the restored final state after
 	// players have already been placed. These hooks are map-agnostic and only
 	// observe the output queue, they do not run or suppress map outputs.
@@ -123,6 +128,7 @@ public void OnPluginStart()
 	HookEntityOutput("func_movelinear", "OnFullyClosed", OnObservedMapOutput);
 	HookEvent("infected_hurt", Event_InfectedHurt, EventHookMode_Post);
 	HookEvent("finale_win", Event_FinaleWin, EventHookMode_PostNoCopy);
+	HookEvent("gascan_pour_completed", Event_GasCanPourCompleted, EventHookMode_Post);
 	HookEvent("infected_death", Event_InfectedDeath, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 	HookEvent("tank_killed", Event_TankKilled, EventHookMode_Post);
