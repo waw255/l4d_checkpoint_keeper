@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.20"
+#define PLUGIN_VERSION "0.6.21"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
@@ -197,10 +197,12 @@ bool g_ProtectionBufferPaused[MAXPLAYERS + 1];
 bool g_ProtectionPlayerWasInside[MAXPLAYERS + 1];
 bool g_ProtectionITPaused[MAXPLAYERS + 1];
 bool g_ProtectionGamePaused;
+bool g_ProtectionProjectileTimerPaused[MAX_TRACKED_ENTITIES];
 int g_ProtectionClientEndTime[MAXPLAYERS + 1];
 int g_SurvivorPreviousDamage[MAXPLAYERS + 1];
 int g_EntityPreviousMoveType[MAX_TRACKED_ENTITIES];
 float g_ProtectionITRemaining[MAXPLAYERS + 1];
+float g_ProtectionProjectileTimerRemaining[MAX_TRACKED_ENTITIES];
 RestoreProtectionMode g_ProtectionMode;
 int g_ProtectionEndTime;
 int g_ProtectionLastCountdown;
@@ -322,6 +324,7 @@ ConVar g_CvarMedicalStats;
 ConVar g_CvarMatchInfoTemplate;
 ConVar g_CvarProtectionMode;
 ConVar g_CvarProtectionSeconds;
+ConVar g_CvarRestoreNativePause;
 ConVar g_CvarSafeZoneTimeout;
 ConVar g_CvarSafeZoneWidth;
 ConVar g_CvarSafeZoneDepth;

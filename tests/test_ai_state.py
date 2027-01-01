@@ -120,6 +120,7 @@ class AIStateTests(unittest.TestCase):
         self.assertIn('FindConVar("sv_pausable")', protection)
         self.assertIn('FakeClientCommand(client, "setpause");', protection)
         self.assertNotIn("host_timescale", protection)
+        self.assertIn("PauseProtectedProjectileTimers();", protection)
         self.assertIn('EmitSoundToAll("buttons/button14.wav");', protection)
         self.assertIn("TR_TraceHullFilterEx(start, end", protection)
         self.assertIn("raised[2] += 8.0;", protection)
@@ -131,6 +132,13 @@ class AIStateTests(unittest.TestCase):
             "public void OnEntityDestroyed", 1)[0]
         self.assertIn("buttons = 0;", lock_input)
         self.assertIn("movement[2] = 0.0;", lock_input)
+
+    def test_native_pause_is_optional_and_off_by_default(self):
+        config = (ROOT / "configs/l4d_checkpoint_keeper.cfg").read_text(encoding="utf-8-sig")
+        self.assertRegex(config, r'(?m)^lck_restore_native_pause "0"$')
+        protection = (MODULES / "protection.inc").read_text(encoding="utf-8")
+        self.assertIn("if (g_CvarRestoreNativePause.BoolValue)", protection)
+        self.assertIn('FindEntityByClassname(entity, classes[classIndex])', protection)
 
     def test_world_state_limit_uses_bounded_dynamic_storage(self):
         state = (MODULES / "state.inc").read_text(encoding="utf-8")

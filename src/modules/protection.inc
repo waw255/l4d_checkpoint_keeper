@@ -39,8 +39,10 @@ void StartRestoreProtection()
 	SetSurvivorDamageProtection(true);
 	if (g_ProtectionMode == ProtectionLock)
 	{
-		SetRestoreGamePaused(true);
+		if (g_CvarRestoreNativePause.BoolValue)
+			SetRestoreGamePaused(true);
 		FreezeAllEntities(true);
+		PauseProtectedProjectileTimers();
 		StopSurvivorMovement();
 		g_ProtectionEndTime = GetTime() + g_CvarProtectionSeconds.IntValue;
 		g_ProtectionLastCountdown = g_CvarProtectionSeconds.IntValue + 1;
@@ -82,6 +84,7 @@ public Action Timer_RestoreProtection(Handle timer)
 	if (g_ProtectionMode == ProtectionLock)
 	{
 		FreezeAllEntities(true);
+		PauseProtectedProjectileTimers();
 		for (int client = 1; client <= MaxClients; client++)
 		{
 			if (!IsHumanClient(client) || g_ProtectionClientEndTime[client] > 0)
@@ -278,6 +281,42 @@ void SetRestoreGamePaused(bool pause)
 	pausable.BoolValue = previousPausable;
 	g_ProtectionGamePaused = pause;
 	DebugMessage(pause ? "已使用游戏原生暂停锁定世界，服务器配置已恢复。" : "已解除游戏原生暂停，服务器配置已恢复。");
+}
+
+void PauseProtectedProjectileTimers()
+{
+	float now = GetGameTime();
+	static const char classes[][] = {"pipe_bomb_projectile", "molotov_projectile", "vomitjar_projectile", "grenade_launcher_projectile", "spitter_projectile"};
+	for (int classIndex = 0; classIndex < sizeof(classes); classIndex++)
+	{
+		int entity = -1;
+		while ((entity = FindEntityByClassname(entity, classes[classIndex])) != -1)
+		{
+			if (entity <= MaxClients || entity >= MAX_TRACKED_ENTITIES || !IsValidEntity(entity))
+				continue;
+			PropType propertyType;
+			if (HasEntProp(entity, Prop_Send, "m_flDetonateTime"))
+				propertyType = Prop_Send;
+			else if (HasEntProp(entity, Prop_Data, "m_flDetonateTime"))
+				propertyType = Prop_Data;
+			else
+				continue;
+			float detonateAt = GetEntPropFloat(entity, propertyType, "m_flDetonateTime");
+			if (!g_ProtectionProjectileTimerPaused[entity])
+			{
+				if (detonateAt <= now)
+					continue;
+				g_ProtectionProjectileTimerRemaining[entity] = detonateAt - now;
+				g_ProtectionProjectileTimerPaused[entity] = true;
+			}
+			else if (detonateAt > now + g_ProtectionProjectileTimerRemaining[entity] + 0.5)
+			{
+				// Keep any fuse extension applied by the game or another plugin.
+				g_ProtectionProjectileTimerRemaining[entity] = detonateAt - now;
+			}
+			SetEntPropFloat(entity, propertyType, "m_flDetonateTime", now + g_ProtectionProjectileTimerRemaining[entity]);
+		}
+	}
 }
 
 void PauseBoomedTimers()
@@ -534,6 +573,8 @@ void EndRestoreProtection(bool announce)
 {
 	if (!g_ProtectionActive)
 		return;
+	if (g_ProtectionMode == ProtectionLock)
+		PauseProtectedProjectileTimers();
 	PauseTemporaryHealthDecay();
 	PauseBoomedTimers();
 	g_ProtectionActive = false;
@@ -555,6 +596,11 @@ void EndRestoreProtection(bool announce)
 		g_ProtectionITRemaining[client] = 0.0;
 		g_SurvivorDamageSaved[client] = false;
 		g_SurvivorDamageYielded[client] = false;
+	}
+	for (int entity = 0; entity < MAX_TRACKED_ENTITIES; entity++)
+	{
+		g_ProtectionProjectileTimerPaused[entity] = false;
+		g_ProtectionProjectileTimerRemaining[entity] = 0.0;
 	}
 	if (announce)
 	{

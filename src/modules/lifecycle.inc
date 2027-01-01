@@ -120,6 +120,8 @@ public void OnMapStart()
 	{
 		g_EntityMoveTypeSaved[entity] = false;
 		g_EntityFreezeYielded[entity] = false;
+		g_ProtectionProjectileTimerPaused[entity] = false;
+		g_ProtectionProjectileTimerRemaining[entity] = 0.0;
 	}
 	for (int client = 1; client <= MaxClients; client++)
 	{
@@ -366,5 +368,7 @@ public void OnEntityDestroyed(int entity)
 	{
 		g_EntityMoveTypeSaved[entity] = false;
 		g_EntityFreezeYielded[entity] = false;
+		g_ProtectionProjectileTimerPaused[entity] = false;
+		g_ProtectionProjectileTimerRemaining[entity] = 0.0;
 	}
 }

@@ -37,6 +37,7 @@ void CreateConVars()
 	g_CvarMatchInfoTemplate = CreateConVar("lck_match_info_template", "{map} | {date} | {player_count} 人 | {players}", "确认记录点后发送的对局信息模板。占位符：{map} {campaign} {chapter} {date} {time} {player_count} {players} {match_id}。", FCVAR_NOTIFY);
 	g_CvarProtectionMode = CreateConVar("lck_restore_protection", "lock", "恢复保护方式：lock、safezone 或 none。", FCVAR_NOTIFY);
 	g_CvarProtectionSeconds = CreateConVar("lck_protection_seconds", "10", "lock 模式恢复后锁定移动的秒数。", FCVAR_NOTIFY, true, 1.0, true, 120.0);
+	g_CvarRestoreNativePause = CreateConVar("lck_restore_native_pause", "0", "lock 模式是否使用游戏原生暂停。0=关闭，1=启用。关闭时 Spitter 酸液内部计时仍按游戏时间运行。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarSafeZoneTimeout = CreateConVar("lck_safezone_timeout", "60", "safezone 模式从恢复完成开始计算的最长保护秒数。", FCVAR_NOTIFY, true, 1.0, true, 32767.0);
 	g_CvarSafeZoneWidth = CreateConVar("lck_safezone_width", "512", "恢复安全区矩形宽度，单位 Hammer。", FCVAR_NOTIFY, true, 128.0, true, 4096.0);
 	g_CvarSafeZoneDepth = CreateConVar("lck_safezone_depth", "384", "恢复安全区矩形深度，单位 Hammer。", FCVAR_NOTIFY, true, 128.0, true, 4096.0);
