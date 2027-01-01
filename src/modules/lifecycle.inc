@@ -170,7 +170,7 @@ public void OnMapStart()
 	g_RoundStatsSealed = false;
 	g_BeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	PrecacheSound("buttons/blip1.wav", true);
-	PrecacheSound("buttons/button14.wav", true);
+	PrecacheSound("ui/gift_pickup.wav", true);
 
 	if (g_DatabaseReady)
 	{

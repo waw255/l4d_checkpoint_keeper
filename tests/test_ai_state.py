@@ -121,7 +121,7 @@ class AIStateTests(unittest.TestCase):
         self.assertIn('FakeClientCommand(client, "setpause");', protection)
         self.assertNotIn("host_timescale", protection)
         self.assertIn("PauseProtectedProjectileTimers();", protection)
-        self.assertIn('EmitSoundToAll("buttons/button14.wav");', protection)
+        self.assertIn('EmitSoundToAll("ui/gift_pickup.wav");', protection)
         self.assertIn("TR_TraceHullFilterEx(start, end", protection)
         self.assertIn("raised[2] += 8.0;", protection)
         self.assertIn("TR_TraceHullFilterEx(clearanceStart, raised", protection)

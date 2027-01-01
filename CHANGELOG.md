@@ -1,5 +1,9 @@
 # 更新记录
 
+## 0.6.22
+
+- lock 和 safezone 正常解除时播放原版 `ui/gift_pickup.wav`。
+
 ## 0.6.21
 
 - 新增 `lck_restore_native_pause`，默认关闭原生暂停。锁定模式冻结实体和玩家输入，投掷物引信及 Boomer 染色计时由插件保持。

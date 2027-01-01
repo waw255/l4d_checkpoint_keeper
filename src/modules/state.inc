@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.21"
+#define PLUGIN_VERSION "0.6.22"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048

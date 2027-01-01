@@ -605,7 +605,7 @@ void EndRestoreProtection(bool announce)
 	if (announce)
 	{
 		PrintToChatAll("\x04[存档]\x01恢复保护已结束，游戏操作已恢复。\x01");
-		EmitSoundToAll("buttons/button14.wav");
+		EmitSoundToAll("ui/gift_pickup.wav");
 	}
 	SetRestoreGamePaused(false);
 }
