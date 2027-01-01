@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.23"
+#define PLUGIN_VERSION "0.6.24"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
@@ -39,6 +39,7 @@ enum RestoreProtectionMode
 // Keep p0..p11 in the v8 table. Only tagged rows use the typed adapters.
 #define WORLD_TYPED (1 << 16)
 #define WORLD_REMOVED (1 << 17)
+#define WORLD_OUTPUT_FIRED (1 << 18)
 #define WORLD_COLLISION_PACKED (1 << 31)
 
 enum
@@ -47,7 +48,7 @@ enum
 	WorldPropToggleState,
 	WorldPropLocked,
 	WorldPropDisabled,
-	WorldPropBridge,
+	WorldPropLegacyReserved,
 	WorldPropDoorState,
 	WorldPropBranch,
 	WorldPropFraction,
@@ -272,6 +273,8 @@ int g_MenuSequence[MAXPLAYERS + 1];
 int g_MenuChapter[MAXPLAYERS + 1];
 char g_MenuChapterMap[MAXPLAYERS + 1][64];
 int g_RestorePointCount;
+bool g_RestorePointAlive[MAXPLAYERS + 1];
+StringMap g_RestoreLiftExclusions;
 int g_RestoreOldCount;
 int g_RestoreConnectedCount;
 int g_RestoreOldClients[MAXPLAYERS + 1];

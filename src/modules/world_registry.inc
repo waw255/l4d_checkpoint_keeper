@@ -58,21 +58,122 @@ MechanismKind GetMechanismKind(const char[] classname)
 }
 
 StringMap g_ObservedMechanisms;
+StringMap g_FiredMechanismOutputs;
+StringMap g_FiredMechanismOutputOrder;
+StringMap g_FiredMechanismOutputDelay;
+StringMap g_RestoreReplayedOutputs;
+int g_MechanismOutputSequence;
+float g_WorldPendingOutputUntil;
+float g_RestoreWorldOutputUntil;
+float g_RestoreWorldOutputCapUntil;
 
 void ResetWorldTracking()
 {
 	delete g_ObservedMechanisms;
 	g_ObservedMechanisms = new StringMap();
+	delete g_FiredMechanismOutputs;
+	g_FiredMechanismOutputs = new StringMap();
+	delete g_FiredMechanismOutputOrder;
+	g_FiredMechanismOutputOrder = new StringMap();
+	delete g_FiredMechanismOutputDelay;
+	g_FiredMechanismOutputDelay = new StringMap();
+	g_MechanismOutputSequence = 0;
 	delete g_SavedWorldEntities;
 	g_SavedWorldEntities = null;
 	g_SavedWorldEntityCount = 0;
-	ResetBridgeTracking();
+	delete g_RestoreLiftExclusions;
+}
+
+void ResetWorldOutputRestore()
+{
+	delete g_RestoreReplayedOutputs;
+	g_RestoreReplayedOutputs = new StringMap();
+	g_RestoreWorldOutputUntil = 0.0;
+	g_RestoreWorldOutputCapUntil = 0.0;
+}
+
+void ResetWorldOutputWindow()
+{
+	g_WorldPendingOutputUntil = 0.0;
+}
+
+public void OnTrackedMechanismOutput(const char[] output, int caller, int activator, float delay)
+{
+	if (!g_CvarEnabled.BoolValue || !g_CvarSaveWorldProgress.BoolValue || !IsValidEntity(caller))
+		return;
+	TrackPendingWorldOutput(delay);
+	int hammerId;
+	if (!ReadWorldInt(caller, "m_iHammerID", hammerId) || hammerId <= 0)
+		return;
+	char key[16];
+	IntToString(hammerId, key, sizeof(key));
+	if (g_ObservedMechanisms == null || g_FiredMechanismOutputs == null)
+		return;
+	char callerClass[64];
+	if (!GetEntityClassname(caller, callerClass, sizeof(callerClass)))
+		return;
+	// A template may spawn and consume a control between two snapshots.
+	// Track just the caller here, never rescan the map inside an output hook.
+	if (!g_ObservedMechanisms.ContainsKey(key) && g_ObservedMechanisms.Size < MAX_TRACKED_ENTITIES)
+	{
+		SavedWorldEntity initial;
+		initial.hammerId = hammerId;
+		initial.propertyMask = WORLD_TYPED;
+		strcopy(initial.classname, sizeof(initial.classname), callerClass);
+		for (int axis = 0; axis < 3; axis++)
+		{
+			initial.origin[axis] = 0.0;
+			initial.angles[axis] = 0.0;
+		}
+		for (int field = 0; field < WorldPropCount; field++)
+			initial.properties[field] = 0;
+		g_ObservedMechanisms.SetArray(key, initial, sizeof(initial));
+	}
+	if (g_ObservedMechanisms.ContainsKey(key))
+	{
+		SavedWorldEntity observed;
+		if (!g_ObservedMechanisms.GetArray(key, observed, sizeof(observed))
+			|| observed.classname[0] == '\0' || !StrEqual(observed.classname, callerClass))
+			return;
+		g_MechanismOutputSequence++;
+		if (g_MechanismOutputSequence <= 0)
+			g_MechanismOutputSequence = 1;
+		g_FiredMechanismOutputs.SetValue(key, true);
+		g_FiredMechanismOutputOrder.SetValue(key, g_MechanismOutputSequence);
+		int delayMs = RoundToCeil((delay > 0.0 ? delay : 0.0) * 1000.0);
+		int previousDelay;
+		if (!g_FiredMechanismOutputDelay.GetValue(key, previousDelay) || delayMs > previousDelay)
+			g_FiredMechanismOutputDelay.SetValue(key, delayMs);
+		DebugMessage("捕获交互机关输出：%s，Hammer ID=%d，实体=%d，延迟=%.3f 秒。", output, hammerId, caller, delay);
+	}
+}
+
+public void OnObservedMapOutput(const char[] output, int caller, int activator, float delay)
+{
+	if (!g_CvarEnabled.BoolValue || !g_CvarSaveWorldProgress.BoolValue)
+		return;
+	TrackPendingWorldOutput(delay);
+}
+
+void TrackPendingWorldOutput(float delay)
+{
+	float pendingUntil = GetGameTime() + (delay > 0.0 ? delay : 0.0);
+	if (pendingUntil > g_WorldPendingOutputUntil)
+		g_WorldPendingOutputUntil = pendingUntil;
 }
 
 void BeginWorldRound()
 {
 	ResetWorldTracking();
 	ObserveWorldMechanisms();
+}
+
+bool WorldSendPropIs(int entity, const char[] property, PropFieldType expected)
+{
+	char netclass[64];
+	PropFieldType type;
+	return GetEntityNetClass(entity, netclass, sizeof(netclass))
+		&& FindSendPropInfo(netclass, property, type) != -1 && type == expected;
 }
 
 bool ReadWorldInt(int entity, const char[] property, int &value)
@@ -83,7 +184,7 @@ bool ReadWorldInt(int entity, const char[] property, int &value)
 		value = GetEntProp(entity, Prop_Data, property);
 		return true;
 	}
-	if (HasEntProp(entity, Prop_Send, property))
+	if (WorldSendPropIs(entity, property, PropField_Integer))
 	{
 		value = GetEntProp(entity, Prop_Send, property);
 		return true;
@@ -99,7 +200,7 @@ bool WriteWorldInt(int entity, const char[] property, int value)
 		SetEntProp(entity, Prop_Data, property, value);
 		return true;
 	}
-	if (HasEntProp(entity, Prop_Send, property))
+	if (WorldSendPropIs(entity, property, PropField_Integer))
 	{
 		SetEntProp(entity, Prop_Send, property, value);
 		return true;
@@ -107,62 +208,39 @@ bool WriteWorldInt(int entity, const char[] property, int value)
 	return false;
 }
 
-#define COLLISION_FLAGS_MASK 0xFFFF
-#define COLLISION_TYPE_SHIFT 16
-#define COLLISION_GROUP_SHIFT 20
-#define COLLISION_EFFECTS_SHIFT 28
+#define COLLISION_NOT_SOLID 4
 
 int CaptureCollisionState(int entity)
 {
-	int flags, solidType, group, effects;
-	bool haveFlags = ReadWorldInt(entity, "m_usSolidFlags", flags);
-	bool haveType = ReadWorldInt(entity, "m_nSolidType", solidType);
-	bool haveGroup = ReadWorldInt(entity, "m_CollisionGroup", group);
-	bool haveEffects = ReadWorldInt(entity, "m_fEffects", effects);
-	if (!haveFlags && !haveType && !haveGroup && !haveEffects)
+	int flags;
+	if (!ReadWorldInt(entity, "m_usSolidFlags", flags))
 		return 0;
-	int packed = WORLD_COLLISION_PACKED;
-	if (haveFlags)
-		packed |= flags & COLLISION_FLAGS_MASK;
-	if (haveType)
-		packed |= (solidType & 0xF) << COLLISION_TYPE_SHIFT;
-	if (haveGroup)
-		packed |= (group & 0xFF) << COLLISION_GROUP_SHIFT;
-	if (haveEffects && (effects & 32) != 0)
-		packed |= 1 << COLLISION_EFFECTS_SHIFT;
-	return packed;
+	// Keep only the public solid/not-solid meaning. The engine's solid type,
+	// collision group, physics object and partition links must stay engine-owned.
+	return WORLD_COLLISION_PACKED | (flags & COLLISION_NOT_SOLID);
 }
 
 void RestoreCollisionState(int entity, int packed)
 {
-	if ((packed & WORLD_COLLISION_PACKED) == 0)
-	{
-		// Rows written before the packed format only stored a solid boolean.
-		int flags;
-		if (ReadWorldInt(entity, "m_usSolidFlags", flags))
-			WriteWorldInt(entity, "m_usSolidFlags", packed != 0 ? flags & ~4 : flags | 4);
+	bool notSolid = (packed & WORLD_COLLISION_PACKED) != 0
+		? (packed & COLLISION_NOT_SOLID) != 0
+		: packed == 0;
+	int currentFlags;
+	if (ReadWorldInt(entity, "m_usSolidFlags", currentFlags)
+		&& ((currentFlags & COLLISION_NOT_SOLID) != 0) == notSolid)
 		return;
-	}
-	WriteWorldInt(entity, "m_usSolidFlags", packed & COLLISION_FLAGS_MASK);
-	WriteWorldInt(entity, "m_nSolidType", (packed >> COLLISION_TYPE_SHIFT) & 0xF);
-	WriteWorldInt(entity, "m_CollisionGroup", (packed >> COLLISION_GROUP_SHIFT) & 0xFF);
-	int effects;
-	if (ReadWorldInt(entity, "m_fEffects", effects))
-	{
-		if ((packed & (1 << COLLISION_EFFECTS_SHIFT)) != 0)
-			effects |= 32;
-		else
-			effects &= ~32;
-		WriteWorldInt(entity, "m_fEffects", effects);
-	}
+	AcceptEntityInput(entity, notSolid ? "DisableCollision" : "EnableCollision");
 }
 
 bool ReadWorldVector(int entity, const char[] property, float output[3])
 {
 	PropFieldType type;
-	if (FindDataMapInfo(entity, property, type) == -1 || type != PropField_Vector)
+	if (FindDataMapInfo(entity, property, type) != -1 && type == PropField_Vector)
+		GetEntPropVector(entity, Prop_Data, property, output);
+	else if (WorldSendPropIs(entity, property, PropField_Vector))
+		GetEntPropVector(entity, Prop_Send, property, output);
+	else
 		return false;
-	GetEntPropVector(entity, Prop_Data, property, output);
 	return true;
 }
 
@@ -171,18 +249,6 @@ void GetMechanismName(int entity, char[] name, int maxlength)
 	name[0] = '\0';
 	if (HasEntProp(entity, Prop_Data, "m_iName"))
 		GetEntPropString(entity, Prop_Data, "m_iName", name, maxlength);
-}
-
-int FindNamedMechanism(const char[] classname, const char[] targetname, int after = -1)
-{
-	char name[128];
-	while ((after = FindEntityByClassname(after, classname)) != -1)
-	{
-		GetMechanismName(after, name, sizeof(name));
-		if (StrEqual(name, targetname, false))
-			return after;
-	}
-	return -1;
 }
 
 // Store entity references rather than indexes. Earlier inputs can destroy or
@@ -215,8 +281,6 @@ StringMap IndexWorldMechanisms(bool observe)
 			if (!ReadWorldInt(entity, "m_iHammerID", hammerId) || hammerId <= 0)
 				continue;
 			GetMechanismName(entity, name, sizeof(name));
-			if (IsBridgePart(name))
-				continue;
 			if (name[0] == '\0' && (kind == MechanismModel || kind == MechanismBreakable))
 				continue;
 

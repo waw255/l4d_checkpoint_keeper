@@ -49,10 +49,10 @@ void CreateConVars()
 	g_CvarSaveSharedSupplies = CreateConVar("lck_save_shared_supplies", "0", "是否随记录点保存地图内可拾取的共享补给实体。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarRestoreSharedSupplies = CreateConVar("lck_restore_shared_supplies", "0", "是否在明确恢复记录点时重建记录点中的共享补给实体。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarSharedSupplyLimit = CreateConVar("lck_shared_supply_limit", "32", "单个记录点最多保存的共享补给实体数量。", FCVAR_NOTIFY, true, 0.0, true, 128.0);
-	g_CvarSaveWorldProgress = CreateConVar("lck_save_world_progress", "0", "保存按钮、门、电梯、逻辑开关及大桥等机关状态？0=禁用，1=启用。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_CvarSaveWorldProgress = CreateConVar("lck_save_world_progress", "0", "保存按钮、门、电梯、逻辑开关及地图障碍等机关状态？0=禁用，1=启用。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarRestoreWorldProgress = CreateConVar("lck_restore_world_progress", "0", "明确恢复记录点时恢复机关？同章节恢复会重载本章。0=禁用，1=启用。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarRestoreSkipIntro = CreateConVar("lck_restore_skip_intro", "1", "恢复记录点时是否跳过本章开头动画并等待导演释放幸存者位置。0=保留动画，1=跳过动画。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_CvarWorldProgressLimit = CreateConVar("lck_world_progress_limit", "256", "每个记录点最多保存的机关数，优先大桥及已变化的机关。", FCVAR_NOTIFY, true, 256.0, true, float(MAX_WORLD_STATE_ENTITIES));
+	g_CvarWorldProgressLimit = CreateConVar("lck_world_progress_limit", "512", "每个记录点最多保存的机关数，优先保留电梯平台和发生变化的机关。", FCVAR_NOTIFY, true, 256.0, true, float(MAX_WORLD_STATE_ENTITIES));
 
 	// Existing ConVars keep the old engine bounds across a hot reload.
 	RegisterCapacity(g_CvarMatchLimit);

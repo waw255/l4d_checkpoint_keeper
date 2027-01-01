@@ -147,6 +147,7 @@ class AIStateTests(unittest.TestCase):
         self.assertNotIn("SavedWorldEntity g_SavedWorldEntities[", state)
         world = (MODULES / "world_progress.inc").read_text(encoding="utf-8")
         self.assertIn("g_SavedWorldEntities = new ArrayList(sizeof(SavedWorldEntity));", world)
+        self.assertIn("地图机关快照实际保存 %d 项，识别候选 %d 项，配置容量 %d 项。", world)
         registry = (MODULES / "world_registry.inc").read_text(encoding="utf-8")
         self.assertIn("delete g_SavedWorldEntities;", registry)
 
@@ -179,21 +180,139 @@ class AIStateTests(unittest.TestCase):
             self.assertEqual(len(rows[0]), 43)
         self.assertIn("players == null || players.RowCount == 0", source)
 
-    def test_lift_arrival_uses_world_snapshot_and_final_pass(self):
+    def test_passenger_lift_resets_to_map_start_with_riders(self):
         world = (MODULES / "world_mechanisms.inc").read_text(encoding="utf-8")
         lift = (MODULES / "world_lifts.inc").read_text(encoding="utf-8")
         restore = (MODULES / "restore.inc").read_text(encoding="utf-8")
+        links = (MODULES / "world_lift_links.inc").read_text(encoding="utf-8")
         self.assertIn("CaptureLiftDestination(entity, row)", world)
-        self.assertIn('"m_destinationFloorPosition"', lift)
-        self.assertIn('row.Set(WorldPropLiftTargetZ, view_as<int>(destination))', lift)
-        self.assertIn("height = view_as<float>(row.properties[WorldPropLiftTargetZ])", lift)
-        self.assertIn("g_RestorePointOrigins[slot][2] = target[2] + delta[2]", lift)
-        self.assertIn("LiftSlotForReference(ref) != slot", lift)
-        self.assertIn('FireEntityOutput(entity, "OnReachedBottom", entity)', lift)
-        self.assertIn('FireEntityOutput(entity, "OnReachedTop", entity)', lift)
-        self.assertNotIn("SQL_Query", lift)
+        self.assertIn('entry.Get(i, key, sizeof(key), value, sizeof(value))', links)
+        self.assertIn('CollectPassengerLiftGroup(platform, hammerId, g_RestoreLiftExclusions)', lift)
+        self.assertIn('link.target == root', links)
+        self.assertIn('!g_RestorePointAlive[slot]', lift)
+        self.assertIn('FindLiftLanding(platform, start, delta, landing)', lift)
+        self.assertIn('ReadWorldVector(platform, "m_vecOrigin", start)', lift)
+        self.assertNotIn('TeleportEntity(platform,', lift)
+        progress = (MODULES / "world_progress.inc").read_text(encoding="utf-8")
+        self.assertIn('g_RestoreInProgress && g_CvarLandingDirection.IntValue == 1', progress)
+        self.assertLess(progress.index('FindOccupiedPassengerLifts(result, live)'), progress.index('result.Rewind()'))
+        apply = progress.split('void RestoreWorldProgress(', 1)[1]
+        self.assertLess(apply.index('g_RestoreLiftExclusions.ContainsKey(key)'), apply.index('RestoreMechanism(entity, kind, row)'))
         self.assertIn("if (!LandLiftPassenger(client, slot))", restore)
-        self.assertRegex(restore, r"token == g_RestoreReapplyToken[^\n]*\n\s*FinishLiftArrivals\(\)")
+        self.assertNotIn("FinishLiftArrivals();", restore)
+        self.assertIn("RestoreWorldProgress(matchId, sequence);", restore)
+        self.assertIn("WORLD_OUTPUT_FIRED", progress)
+        self.assertNotIn("QueueMechanismOutput", progress)
+        self.assertNotIn("ReplayPendingMechanismOutputs", progress)
+        self.assertNotIn("elevator_door_button1", progress)
+        mechanisms = (MODULES / "world_mechanisms.inc").read_text(encoding="utf-8")
+        self.assertNotIn("QueueMechanismOutput", mechanisms)
+        self.assertNotIn('AcceptEntityInput(entity, "Press"', progress)
+        self.assertIn("RestoreLinkedAreaPortals(entity, target == WORLD_AT_TOP)", mechanisms)
+
+    def test_occupied_lift_relays_are_excluded_before_any_replay(self):
+        progress = (MODULES / "world_progress.inc").read_text(encoding="utf-8")
+        apply = progress.split("void RestoreWorldProgress(", 1)[1]
+        replay = progress.split("void ReplaySavedLogicRelays(", 1)[1].split("int MechanismPriority(", 1)[0]
+        self.assertLess(apply.index("FindOccupiedPassengerLifts(result, live)"),
+                        apply.index("ReplaySavedLogicRelays(matchId, sequence, live)"))
+        self.assertRegex(apply, r"if \(g_RestoreInProgress && result\.RowCount > 0\)\s+ReplaySavedLogicRelays\(")
+        exclusion = replay.index("g_RestoreLiftExclusions.ContainsKey(key)")
+        self.assertLess(exclusion, replay.index('AcceptEntityInput(relay, "Trigger")'))
+        self.assertLess(exclusion, replay.index("g_RestoreWorldOutputUntil"))
+        self.assertIn("ReadMechanismDisabled(relay, currentDisabled)", replay)
+
+    def test_lift_network_heights_are_float_and_never_forced_on_reload(self):
+        lift = (MODULES / "world_lifts.inc").read_text(encoding="utf-8")
+        registry = (MODULES / "world_registry.inc").read_text(encoding="utf-8")
+        for prop in ("m_movementStartZ", "m_destinationFloorPosition"):
+            self.assertIn(f'WorldSendPropIs(entity, "{prop}", PropField_Float)', lift)
+            self.assertIn(f'GetEntPropFloat(entity, Prop_Send, "{prop}")', lift)
+            self.assertNotRegex(lift, rf'(?:WriteWorldInt|SetEntProp\w*)\([^\n]*"{prop}"')
+        self.assertIn("FindSendPropInfo(netclass, property, type) != -1 && type == expected", registry)
+        self.assertEqual(registry.count("WorldSendPropIs(entity, property, PropField_Integer)"), 2)
+
+    def test_rechecks_do_not_queue_or_replay_map_outputs(self):
+        progress = (MODULES / "world_progress.inc").read_text(encoding="utf-8")
+        passes = progress.split("void RestoreWorldProgress(", 1)[1]
+        self.assertNotIn("g_RestorePendingMechanisms", passes)
+        self.assertNotIn("ReplayPendingMechanismOutputs", progress)
+        self.assertEqual(progress.count("delete g_RestoreLiftExclusions;"), 1)
+
+    def test_periodic_saves_wait_for_checkpoint_restore(self):
+        checkpoints = (MODULES / "checkpoints.inc").read_text(encoding="utf-8")
+        timer = checkpoints.split("public Action Timer_PeriodicSnapshot", 1)[1].split("void EnsureCurrentMatch", 1)[0]
+        self.assertIn("g_RestoreInProgress", timer)
+        self.assertIn("g_RestoreIntroPending", timer)
+        self.assertIn("g_RescuePending", timer)
+        checks = (MODULES / "snapshot_checks.inc").read_text(encoding="utf-8")
+        self.assertIn('"记录点恢复尚未完成，请稍后再保存。"', checks)
+
+    def test_one_shot_outputs_and_logic_relay_chains_are_restored_generically(self):
+        lifecycle = (MODULES / "lifecycle.inc").read_text(encoding="utf-8")
+        for classname, output in (
+            ("trigger_once", "OnTrigger"),
+            ("func_breakable", "OnBreak"),
+            ("logic_relay", "OnTrigger"),
+        ):
+            self.assertEqual(lifecycle.count(f'HookEntityOutput("{classname}", "{output}", OnTrackedMechanismOutput);'), 1)
+        self.assertIn('HookEntityOutput("func_button", "OnPressed", OnObservedMapOutput);', lifecycle)
+        self.assertIn('HookEntityOutput("logic_auto", "OnMapSpawn", OnObservedMapOutput);', lifecycle)
+        self.assertIn('HookEntityOutput("logic_timer", "OnTimer", OnObservedMapOutput);', lifecycle)
+        self.assertIn('HookEntityOutput("logic_case", "OnCase16", OnObservedMapOutput);', lifecycle)
+        self.assertIn('HookEntityOutput("trigger_hurt", "OnHurt", OnObservedMapOutput);', lifecycle)
+        registry = (MODULES / "world_registry.inc").read_text(encoding="utf-8")
+        self.assertIn("g_FiredMechanismOutputs.SetValue(key, true)", registry)
+        self.assertIn("g_FiredMechanismOutputOrder.SetValue", registry)
+        self.assertIn("g_WorldPendingOutputUntil", registry)
+        self.assertIn("void TrackPendingWorldOutput(float delay)", registry)
+        progress = (MODULES / "world_progress.inc").read_text(encoding="utf-8")
+        self.assertNotIn('AcceptEntityInput(entity, "StartTouch"', progress)
+        self.assertNotIn('AcceptEntityInput(entity, "Break"', progress)
+        self.assertIn("ShouldSaveMechanismOutput(kind, row.classname, key)", progress)
+        self.assertIn("ReplaySavedLogicRelays(matchId, sequence, live)", progress)
+        self.assertIn('AcceptEntityInput(relay, "Trigger")', progress)
+        self.assertIn("g_RestoreReplayedOutputs", progress)
+        self.assertIn("row.Set(WorldPropDisabled, 1)", progress)
+        restore = (MODULES / "restore.inc").read_text(encoding="utf-8")
+        self.assertIn("g_RestoreWorldOutputUntil", restore)
+        self.assertIn("CreateRestoreReapplyTimer(matchId, sequence, remainingDelay + 0.25)", restore)
+        self.assertIn("remainingOutput > 0.15 && outputWaitLeft > 0.0", restore)
+        self.assertIn("g_RestoreWorldOutputCapUntil = GetGameTime() + 20.0", restore)
+
+    def test_collision_state_uses_entity_inputs_and_tracks_brush_semantics(self):
+        registry = (MODULES / "world_registry.inc").read_text(encoding="utf-8")
+        collision = registry.split("void RestoreCollisionState(", 1)[1].split("bool ReadWorldVector", 1)[0]
+        self.assertIn('AcceptEntityInput(entity, notSolid ? "DisableCollision" : "EnableCollision")', collision)
+        self.assertNotIn("WriteWorldInt", collision)
+        self.assertNotIn("SetEntProp", collision)
+        self.assertNotIn('"m_nSolidType"', collision)
+        self.assertNotIn('"m_CollisionGroup"', collision)
+        mechanisms = (MODULES / "world_mechanisms.inc").read_text(encoding="utf-8")
+        self.assertIn('StrEqual(classname, "func_brush")', mechanisms)
+        self.assertIn('StrEqual(classname, "func_clip_vphysics")', mechanisms)
+        self.assertIn('AcceptEntityInput(entity, disabled ? "Disable" : "Enable")', mechanisms)
+        restore_code = mechanisms.split("void RestoreMechanism(", 1)[1]
+        counter_restore = restore_code.split("if (kind == MechanismCounter", 1)[1].split("if (kind == MechanismBreakable", 1)[0]
+        self.assertIn('AcceptEntityInput(entity, "SetValueNoFire")', counter_restore)
+        self.assertNotIn('AcceptEntityInput(entity, "SetValue")', counter_restore)
+        door_state = mechanisms.split("void RestoreDoorState(", 1)[1].split("void RestoreLinkedAreaPortals", 1)[0]
+        self.assertNotIn('AcceptEntityInput(entity, "Open")', door_state)
+        self.assertNotIn('AcceptEntityInput(entity, "Close")', door_state)
+
+    def test_mechanism_restore_has_no_map_or_named_assembly_special_case(self):
+        for path in MODULES.glob("world_*.inc"):
+            source = path.read_text(encoding="utf-8")
+            self.assertNotRegex(source, r'(?i)\bc\d+m\d+_\w+')
+            self.assertNotRegex(source, r'(?:StrEqual|StrContains)\([^\n]*(?:g_CurrentMap|rootName|childName)')
+            self.assertNotIn("GetCurrentMap(", source)
+            self.assertNotIn("FindNamedMechanism", source)
+        self.assertFalse((MODULES / "world_bridge.inc").exists())
+        lifecycle = (MODULES / "lifecycle.inc").read_text(encoding="utf-8")
+        bots = (MODULES / "restore_bots.inc").read_text(encoding="utf-8")
+        self.assertIn('HookEntityOutput("trigger_once", "OnTrigger", OnTrackedMechanismOutput);', lifecycle)
+        self.assertIn("FindBotLanding(bot, origin, landing, platform)", bots)
+        self.assertIn("floor == platform || IsLiftAssemblyChild(floor, platform)", bots)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,10 @@
 public Action Timer_PeriodicSnapshot(Handle timer)
 {
-	if (!g_DatabaseReady || !g_CvarEnabled.BoolValue)
+	// The selected map and current match are intentionally unavailable until
+	// a pending checkpoint restore finishes. Do not retry match creation or
+	// report "match not ready" during that window.
+	if (!g_DatabaseReady || !g_CvarEnabled.BoolValue || g_RestoreInProgress
+		|| g_RestoreIntroPending || g_RescuePending)
 		return Plugin_Continue;
 	EnsureCurrentMatch();
 	if (!g_CvarPointAuto.BoolValue || !HasEnoughPlayers())

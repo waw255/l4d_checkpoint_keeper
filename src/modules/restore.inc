@@ -410,7 +410,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	// Any permitted explicit restore applies the selected team checkpoint.
 	// Offline personal snapshots remain stored, while only people saved online
 	// can provide team landing positions.
-	ResetRestoreButtonReplay();
+	ResetRestoreMechanismState();
 	// Match the original online roster to lifts once, before placing anyone.
 	RestoreWorldProgress(matchId, sequence);
 	PlaceRestoredPlayers();
@@ -452,8 +452,19 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 
 void ScheduleRestoreReapply(int matchId, int sequence)
 {
+	g_RestoreWorldOutputCapUntil = GetGameTime() + 20.0;
 	CreateRestoreReapplyTimer(matchId, sequence, 0.8);
 	CreateRestoreReapplyTimer(matchId, sequence, 2.0);
+	float remainingDelay = g_WorldPendingOutputUntil - GetGameTime();
+	if (g_RestoreWorldOutputUntil > g_WorldPendingOutputUntil)
+		remainingDelay = g_RestoreWorldOutputUntil - GetGameTime();
+	if (remainingDelay > 1.75)
+	{
+		if (remainingDelay > 19.5)
+			remainingDelay = 19.5;
+		CreateRestoreReapplyTimer(matchId, sequence, remainingDelay + 0.25);
+		DebugMessage("机关最终状态复核将等待地图输出队列 %.2f 秒后执行。", remainingDelay + 0.25);
+	}
 }
 
 void CreateRestoreReapplyTimer(int matchId, int sequence, float delay)
@@ -485,12 +496,22 @@ public Action Timer_RestoreReapply(Handle timer, any token)
 	}
 	if (!g_DatabaseReady || g_CurrentMatchId != matchId || g_RestoreInProgress || g_RescuePending)
 		return Plugin_Stop;
-	if (g_CvarRestoreWorldProgress.BoolValue)
+	float outputUntil = g_WorldPendingOutputUntil;
+	if (g_RestoreWorldOutputUntil > outputUntil)
+		outputUntil = g_RestoreWorldOutputUntil;
+	float remainingOutput = outputUntil - GetGameTime();
+	float outputWaitLeft = g_RestoreWorldOutputCapUntil - GetGameTime();
+	if (remainingOutput > 0.15 && outputWaitLeft > 0.0)
 	{
-		RestoreWorldProgress(matchId, sequence);
-		if (token == g_RestoreReapplyToken && g_CvarEnabled.BoolValue)
-			FinishLiftArrivals();
+		float nextCheck = remainingOutput + 0.25;
+		if (nextCheck > outputWaitLeft)
+			nextCheck = outputWaitLeft;
+		CreateRestoreReapplyTimer(matchId, sequence, nextCheck);
+		DebugMessage("机关输出链仍有延迟事件，终态复核延后 %.2f 秒。", nextCheck);
+		return Plugin_Stop;
 	}
+	if (g_CvarRestoreWorldProgress.BoolValue)
+		RestoreWorldProgress(matchId, sequence);
 	RestoreEntities(matchId, sequence, false);
 	DebugMessage("记录点 #%d 已完成延迟机关和感染者复核。", sequence);
 	return Plugin_Stop;
@@ -675,7 +696,7 @@ void RestorePlayerStates(DBResultSet result)
 	{
 		g_RestorePositionUserIds[client] = 0;
 		g_RestorePositionTargetSaved[client] = false;
-		g_RestorePositionOnLift[client] = false;
+		g_RestoreClientLift[client] = 0;
 	}
 	for (int client = 1; client <= MaxClients; client++)
 	{
@@ -697,6 +718,7 @@ void RestorePlayerStates(DBResultSet result)
 		g_ReconnectPending[client] = false;
 		int targetIndex = g_RestorePointCount++;
 		g_RestorePointLift[targetIndex] = 0;
+		g_RestorePointAlive[targetIndex] = result.FetchInt(14) != 0;
 		for (int i = 0; i < 3; i++)
 			g_RestorePointOrigins[targetIndex][i] = result.FetchFloat(i + 1);
 		g_RestorePointAngles[targetIndex][0] = result.FetchFloat(4);
@@ -714,7 +736,7 @@ void RestorePlayerStates(DBResultSet result)
 		}
 		g_RestoreOldClients[g_RestoreOldCount] = client;
 		g_RestoreOldTargetIndices[g_RestoreOldCount++] = targetIndex;
-		bool shouldBeAlive = result.FetchInt(14) != 0;
+		bool shouldBeAlive = g_RestorePointAlive[targetIndex];
 		bool shouldBeIncapacitated = result.FetchInt(31) != 0;
 		bool shouldBeHanging = result.FetchInt(32) != 0;
 		int savedPreIncapHealth = result.FetchInt(33);
@@ -817,7 +839,7 @@ int ReapplyRestoredPlayerPositions()
 		if (!g_RestorePositionTargetSaved[client] || !IsClientInGame(client)
 			|| GetClientUserId(client) != g_RestorePositionUserIds[client] || GetClientTeam(client) != 2)
 			continue;
-		if (g_RestorePositionOnLift[client])
+		if (g_RestoreClientLift[client] != 0 && ResolveWorldReference(g_RestoreClientLift[client]) != -1)
 		{
 			float stopped[3];
 			TeleportEntity(client, g_RestorePositionTargets[client], g_RestorePositionTargetAngles[client], stopped);

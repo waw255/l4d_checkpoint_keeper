@@ -2,6 +2,7 @@
 /build/*.smx
 /build/*.smx.*
 /build/*.zip
+/build/lck-compile-*/
 
 # Local IDE files and generated caches
 .vs/

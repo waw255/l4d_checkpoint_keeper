@@ -7,6 +7,25 @@
 
 bool ReadMechanismDisabled(int entity, int &value)
 {
+	char classname[64];
+	if (GetEntityClassname(entity, classname, sizeof(classname)))
+	{
+		// CFuncBrush leaves m_iDisabled at StartDisabled after TurnOn. Its
+		// effective state is the visibility flag, which TurnOn/TurnOff update.
+		if (StrEqual(classname, "func_brush") || StrEqual(classname, "func_playerinfected_clip"))
+		{
+			int effects;
+			if (ReadWorldInt(entity, "m_fEffects", effects))
+			{
+				value = (effects & 32) != 0;
+				return true;
+			}
+		}
+		// CFuncVPhysicsClip's Enable/Disable inputs update this field and its
+		// VPhysics object together.
+		if (StrEqual(classname, "func_clip_vphysics"))
+			return ReadWorldInt(entity, "m_bDisabled", value);
+	}
 	return ReadWorldInt(entity, "m_bDisabled", value) || ReadWorldInt(entity, "m_iDisabled", value);
 }
 
@@ -84,12 +103,6 @@ bool CaptureMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 		if (ReadMechanismDisabled(entity, value))
 			row.Set(WorldPropDisabled, value);
 	}
-	if (kind == MechanismBarrier || kind == MechanismNav)
-	{
-		int collision = CaptureCollisionState(entity);
-		if (collision != 0)
-			row.Set(WorldPropCollision, collision);
-	}
 	if (kind == MechanismCounter)
 	{
 		float counter;
@@ -139,63 +152,99 @@ void RestoreDoorState(int entity, MechanismKind kind, SavedWorldEntity row)
 	{
 		int target = row.properties[WorldPropToggleState];
 		if (target == WORLD_GOING_UP || target == WORLD_GOING_DOWN)
-			target -= 2;
-		if (target != current && (target == WORLD_AT_TOP || target == WORLD_AT_BOTTOM))
 		{
-			// Replay the normal transition from the freshly loaded baseline so
-			// third-party outputs can rebuild their dependent entities.
-			SetMechanismLock(entity, false);
-			AcceptEntityInput(entity, target == WORLD_AT_TOP ? "Open" : "Close");
-			WriteWorldInt(entity, "m_toggle_state", target);
-			DebugMessage("机关门 %d 状态 %d → %d，已模拟 %s。", entity, current, target, target == WORLD_AT_TOP ? "Open" : "Close");
+			// Resume from a stable endpoint instead of leaving a door with a
+			// moving state but no engine movement callback after a chapter reload.
+			float first[3], second[3];
+			bool haveEnds = ReadWorldVector(entity, "m_vecPosition1", first)
+				&& ReadWorldVector(entity, "m_vecPosition2", second);
+			if (haveEnds)
+			{
+				row.origin = target == WORLD_GOING_UP ? second : first;
+				row.Set(WorldPropToggleState, target == WORLD_GOING_UP ? WORLD_AT_TOP : WORLD_AT_BOTTOM);
+			}
+			else
+				row.Set(WorldPropToggleState, target == WORLD_GOING_UP ? WORLD_AT_TOP : WORLD_AT_BOTTOM);
+			target = row.properties[WorldPropToggleState];
 		}
-		TeleportSavedMechanismPosition(entity, row);
+		if (target == WORLD_AT_TOP || target == WORLD_AT_BOTTOM)
+		{
+			// Replaying Open/Close also fires map outputs and can toggle dependent
+			// doors a second time. Restore the recorded terminal state and transform
+			// without re-running the map's interaction graph.
+			WriteWorldInt(entity, "m_toggle_state", target);
+			TeleportSavedMechanismPosition(entity, row);
+			RestoreLinkedAreaPortals(entity, target == WORLD_AT_TOP);
+			DebugMessage("机关门 %d 状态 %d → %d，已恢复最终状态且未重放地图输出。", entity, current, target);
+		}
 	}
 	if (kind == MechanismPropDoor && row.Has(WorldPropDoorState) && ReadWorldInt(entity, "m_eDoorState", current))
 	{
 		int target = row.properties[WorldPropDoorState];
-		bool open = target == 1 || target == 2;
-		if (target >= 0 && target <= 3 && (open ? current != 1 && current != 2 : current != 0 && current != 3))
+		if (target >= 0 && target <= 4)
 		{
-			SetMechanismLock(entity, false);
-			AcceptEntityInput(entity, open ? "Open" : "Close");
-			WriteWorldInt(entity, "m_eDoorState", target);
-			DebugMessage("实体门 %d 状态 %d → %d，已模拟 %s。", entity, current, target, open ? "Open" : "Close");
+			// Prop-door inputs emit OnOpen/OnClose immediately. Keep the model's
+			// saved angle and state without firing another map transition.
+			int stableTarget = target == 1 ? 2 : (target == 3 ? 0 : target);
+			WriteWorldInt(entity, "m_eDoorState", stableTarget);
+			TeleportSavedMechanismPosition(entity, row);
+			DebugMessage("实体门 %d 状态 %d → %d，已恢复最终状态且未重放地图输出。", entity, current, stableTarget);
 		}
-		TeleportSavedMechanismPosition(entity, row);
 	}
 	if (IsValidEntity(entity) && row.Has(WorldPropLocked))
 		SetMechanismLock(entity, row.properties[WorldPropLocked] != 0);
 }
 
+void RestoreLinkedAreaPortals(int door, bool open)
+{
+	char doorName[128];
+	GetMechanismName(door, doorName, sizeof(doorName));
+	if (doorName[0] == '\0')
+		return;
+	int portal = -1;
+	char target[128];
+	while ((portal = FindEntityByClassname(portal, "func_areaportal")) != -1)
+	{
+		if (!HasEntProp(portal, Prop_Data, "m_target"))
+			continue;
+		GetEntPropString(portal, Prop_Data, "m_target", target, sizeof(target));
+		if (StrEqual(target, doorName))
+			AcceptEntityInput(portal, open ? "Open" : "Close");
+	}
+}
+
 void RestoreButtonState(int entity, SavedWorldEntity row)
 {
+	int current, flags = 0;
+	if (!row.Has(WorldPropToggleState) || !ReadWorldInt(entity, "m_toggle_state", current))
+	{
+		if (row.Has(WorldPropLocked))
+			SetMechanismLock(entity, row.properties[WorldPropLocked] != 0);
+		return;
+	}
+	int target = row.properties[WorldPropToggleState];
 	if (row.Has(WorldPropLocked))
 		SetMechanismLock(entity, row.properties[WorldPropLocked] != 0);
-	int current, flags;
-	if (!row.Has(WorldPropToggleState) || !ReadWorldInt(entity, "m_toggle_state", current))
-		return;
-	int target = row.properties[WorldPropToggleState];
 	if (target == current || target < 0 || target > WORLD_AT_BOTTOM || current > WORLD_AT_BOTTOM)
 		return;
-	// Replay a press only for the top-to-bottom transition. The map reload
-	// gives us a clean baseline, and this lets dependent outputs run once.
 	ReadWorldInt(entity, "m_spawnflags", flags);
-	if (current == WORLD_AT_TOP && target == WORLD_AT_BOTTOM)
-		AcceptEntityInput(entity, "Press");
-	WriteWorldInt(entity, "m_toggle_state", target);
-	DebugMessage("按钮 %d 状态 %d → %d，%s。", entity, current, target, current == WORLD_AT_TOP && target == WORLD_AT_BOTTOM ? "已模拟 Press" : "已直接校正");
-	int parent = GetEntPropEnt(entity, Prop_Data, "m_hMoveParent");
-	if (parent != -1 || (flags & 1) != 0)
+	if (IsValidEntity(entity))
+		WriteWorldInt(entity, "m_toggle_state", target);
+	DebugMessage("按钮 %d 状态 %d → %d，已直接校正。", entity, current, target);
+	if (!IsValidEntity(entity))
 		return;
-	float endpoint[3];
-	if (StrEqual(row.classname, "func_rot_button"))
+	int parent = HasEntProp(entity, Prop_Data, "m_hMoveParent") ? GetEntPropEnt(entity, Prop_Data, "m_hMoveParent") : -1;
+	if (parent == -1 && (flags & 1) == 0)
 	{
-		if (ReadWorldVector(entity, target == WORLD_AT_TOP ? "m_vecAngle2" : "m_vecAngle1", endpoint))
-			TeleportEntity(entity, NULL_VECTOR, endpoint, NULL_VECTOR);
+		float endpoint[3];
+		if (StrEqual(row.classname, "func_rot_button"))
+		{
+			if (ReadWorldVector(entity, target == WORLD_AT_TOP ? "m_vecAngle2" : "m_vecAngle1", endpoint))
+				TeleportEntity(entity, NULL_VECTOR, endpoint, NULL_VECTOR);
+		}
+		else if (ReadWorldVector(entity, target == WORLD_AT_TOP ? "m_vecPosition2" : "m_vecPosition1", endpoint))
+			TeleportEntity(entity, endpoint, NULL_VECTOR, NULL_VECTOR);
 	}
-	else if (ReadWorldVector(entity, target == WORLD_AT_TOP ? "m_vecPosition2" : "m_vecPosition1", endpoint))
-		TeleportEntity(entity, endpoint, NULL_VECTOR, NULL_VECTOR);
 }
 
 void RestoreTravel(int entity, bool elevator, SavedWorldEntity row)
@@ -206,8 +255,6 @@ void RestoreTravel(int entity, bool elevator, SavedWorldEntity row)
 		return;
 	float target = float(row.properties[WorldPropFraction]) / 10000.0;
 	if (target < 0.0 || target > 1.0)
-		return;
-	if (RestoreOccupiedLift(entity, elevator, row))
 		return;
 	// A direct move is stable across repeated restore passes and cannot fire a
 	// map output that sends the mechanism back in the opposite direction.
@@ -266,8 +313,7 @@ void RestoreMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 	{
 		SetVariantInt(row.properties[WorldPropBranch]);
 		AcceptEntityInput(entity, "SetValue");
-		WriteWorldInt(entity, "m_bInValue", row.properties[WorldPropBranch]);
-		DebugMessage("逻辑分支 %d 已模拟 SetValue=%d。", entity, row.properties[WorldPropBranch]);
+		DebugMessage("逻辑分支 %d 已恢复为 %d，未重放地图输出。", entity, row.properties[WorldPropBranch]);
 	}
 	if (kind == MechanismCounter && row.Has(WorldPropCounter))
 	{
@@ -275,11 +321,17 @@ void RestoreMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 		float target = view_as<float>(row.properties[WorldPropCounter]);
 		if (ReadCounterValue(entity, current) && current != target)
 		{
+			int disabled;
+			bool wasDisabled = ReadMechanismDisabled(entity, disabled) && disabled != 0;
+			if (wasDisabled)
+				AcceptEntityInput(entity, "Enable");
 			SetVariantFloat(target);
-			AcceptEntityInput(entity, "SetValue");
-			SetVariantFloat(target);
+			// SetValueNoFire updates the stored value without firing outputs that
+			// could replay an already completed map interaction.
 			AcceptEntityInput(entity, "SetValueNoFire");
-			DebugMessage("逻辑计数器 %d 已模拟 SetValue=%.1f。", entity, target);
+			if (wasDisabled)
+				AcceptEntityInput(entity, "Disable");
+			DebugMessage("逻辑计数器 %d 已恢复数值 %.1f，未重放地图输出。", entity, target);
 		}
 	}
 	if (kind == MechanismBreakable && row.Has(WorldPropHealth) && row.properties[WorldPropHealth] > 0)
@@ -288,8 +340,10 @@ void RestoreMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 	{
 		if (row.Has(WorldPropDisabled) && ReadWorldInt(entity, "m_fEffects", value))
 		{
-			int effects = row.properties[WorldPropDisabled] ? value | 32 : value & ~32;
-			SetEntProp(entity, Prop_Data, "m_fEffects", effects);
+			bool currentHidden = (value & 32) != 0;
+			bool targetHidden = row.properties[WorldPropDisabled] != 0;
+			if (currentHidden != targetHidden)
+				AcceptEntityInput(entity, targetHidden ? "TurnOff" : "TurnOn");
 		}
 		if (row.Has(WorldPropCollision))
 			RestoreCollisionState(entity, row.properties[WorldPropCollision]);
@@ -302,19 +356,11 @@ void RestoreMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 		bool haveCurrentDisabled = ReadMechanismDisabled(entity, currentDisabled);
 		if (!haveCurrentDisabled || currentDisabled != disabled)
 		{
-			if (!WriteWorldInt(entity, "m_bDisabled", disabled) && !WriteWorldInt(entity, "m_iDisabled", disabled))
-				AcceptEntityInput(entity, disabled ? "Disable" : "Enable");
-		}
-		// Refresh clip and navigation state after the direct property write.
-		if (!haveCurrentDisabled || currentDisabled != disabled)
-		{
 			if (kind == MechanismNav)
 				AcceptEntityInput(entity, disabled ? "UnblockNav" : "BlockNav");
-			else if (kind == MechanismBarrier)
+			else
 				AcceptEntityInput(entity, disabled ? "Disable" : "Enable");
-			DebugMessage("机关 %d 禁用状态 %d → %d，已模拟状态变化。", entity, haveCurrentDisabled ? currentDisabled : -1, disabled);
+			DebugMessage("机关 %d 禁用状态 %d → %d，已通过实体输入恢复。", entity, haveCurrentDisabled ? currentDisabled : -1, disabled);
 		}
 	}
-	if ((kind == MechanismBarrier || kind == MechanismNav) && row.Has(WorldPropCollision))
-		RestoreCollisionState(entity, row.properties[WorldPropCollision]);
 }

@@ -28,7 +28,8 @@ void BringSurvivorBotsToTeam(int matchId, int sequence)
 		int anchor = humans[moved % count];
 		float origin[3], landing[3];
 		GetClientAbsOrigin(anchor, origin);
-		if (!FindBotLanding(bot, origin, landing))
+		int platform = g_RestoreClientLift[anchor] != 0 ? ResolveWorldReference(g_RestoreClientLift[anchor]) : -1;
+		if (!FindBotLanding(bot, origin, landing, platform))
 		{
 			// In a tight room prefer the actual human's position over a
 			// different nav area that may be on the other side of a wall.
@@ -38,7 +39,7 @@ void BringSurvivorBotsToTeam(int matchId, int sequence)
 		if (GetEntProp(bot, Prop_Send, "m_isIncapacitated") != 0)
 			down++;
 		TeleportEntity(bot, landing, NULL_VECTOR, stopped);
-		if (IsPlayerAlive(bot) && GetEntProp(bot, Prop_Send, "m_isIncapacitated") == 0)
+		if (platform == -1 && IsPlayerAlive(bot) && GetEntProp(bot, Prop_Send, "m_isIncapacitated") == 0)
 			L4D_WarpToValidPositionIfStuck(bot);
 		moved++;
 	}
@@ -145,7 +146,7 @@ public void Event_BotPlayerReplace(Event event, const char[] name, bool dontBroa
 	CreateTimer(0.2, Timer_RestoreReconnect, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
 
-static bool FindBotLanding(int bot, const float anchor[3], float landing[3])
+static bool FindBotLanding(int bot, const float anchor[3], float landing[3], int platform)
 {
 	static const float offsets[][] = {
 		{48.0, 0.0}, {-48.0, 0.0}, {0.0, 48.0}, {0.0, -48.0},
@@ -180,12 +181,14 @@ static bool FindBotLanding(int bot, const float anchor[3], float landing[3])
 			TR_GetPlaneNormal(trace, normal);
 			TR_GetEndPosition(landing, trace);
 			valid = (floor == 0 || floor > MaxClients) && normal[2] >= 0.7;
+			if (valid && platform != -1)
+				valid = floor == platform || IsLiftAssemblyChild(floor, platform);
 		}
 		delete trace;
 		if (!valid)
 			continue;
 		landing[2] += 1.0;
-		if (view_as<Address>(L4D_GetNearestNavArea(landing, 64.0, false, true, true, 2)) != Address_Null)
+		if (platform != -1 || view_as<Address>(L4D_GetNearestNavArea(landing, 64.0, false, true, true, 2)) != Address_Null)
 			return true;
 	}
 	return false;

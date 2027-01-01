@@ -28,27 +28,40 @@ if (-not (Test-Path -LiteralPath $compiler)) {
     throw "找不到 SourcePawn 编译器：$scriptingPath"
 }
 
-$sourcePath = Join-Path $projectRoot 'src/l4d_checkpoint_keeper.sp'
 $outputDirectory = Join-Path $projectRoot 'build'
 $outputPath = Join-Path $outputDirectory 'l4d_checkpoint_keeper.smx'
 New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
 
-$includeDirectory = Join-Path $scriptingPath 'include'
-$projectIncludeDirectory = Join-Path $projectRoot 'src/include'
-$arguments = @('-i', $projectIncludeDirectory, '-i', $includeDirectory, '-o', $outputPath, $sourcePath)
+# spcomp stores the input paths in the SMX debug tables. Use only relative
+# paths so stack traces retain filenames without publishing server directories.
+$arguments = @('-i', 'src/include', '-i', 'include', '-o', $outputPath, 'src/l4d_checkpoint_keeper.sp')
 if ($WarningsAsErrors) {
     $arguments = @('-E') + $arguments
 }
 
-Push-Location $scriptingPath
+$stageName = 'lck-compile-' + [guid]::NewGuid().ToString('N')
+$stage = New-Item -ItemType Directory -Path (Join-Path $outputDirectory $stageName)
 try {
-    & $compiler @arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "SourcePawn 编译失败，退出码 $LASTEXITCODE。"
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'src') -Destination $stage.FullName -Recurse
+    Copy-Item -LiteralPath (Join-Path $scriptingPath 'include') -Destination $stage.FullName -Recurse
+    Push-Location -LiteralPath $stage.FullName
+    try {
+        & $compiler @arguments
+        if ($LASTEXITCODE -ne 0) {
+            throw "SourcePawn 编译失败，退出码 $LASTEXITCODE。"
+        }
+    }
+    finally {
+        Pop-Location
     }
 }
 finally {
-    Pop-Location
+    $resolvedStage = (Resolve-Path -LiteralPath $stage.FullName).ProviderPath
+    $buildRoot = (Resolve-Path -LiteralPath $outputDirectory).ProviderPath
+    if ((Split-Path -Parent $resolvedStage) -ne $buildRoot -or (Split-Path -Leaf $resolvedStage) -ne $stageName) {
+        throw "Refusing to remove an unexpected compiler staging directory: $resolvedStage"
+    }
+    Remove-Item -LiteralPath $resolvedStage -Recurse -Force
 }
 
 Get-Item -LiteralPath $outputPath | Select-Object FullName, Length, LastWriteTime

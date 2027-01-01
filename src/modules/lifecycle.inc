@@ -48,7 +48,79 @@ public void OnPluginStart()
 	HookEvent("map_transition", Event_MapTransition, EventHookMode_PostNoCopy);
 	HookEvent("round_start", Event_KeeperRoundStart, EventHookMode_PostNoCopy);
 	HookEvent("gameinstructor_nodraw", Event_RestoreIntroStarted, EventHookMode_PostNoCopy);
-	HookEntityOutput("trigger_finale", "UseStart", OnBridgeUseStart);
+	// Observe one-shot entities that may disappear before a checkpoint is
+	// captured. Restoration records their consumed state without replaying I/O.
+	HookEntityOutput("trigger_once", "OnTrigger", OnTrackedMechanismOutput);
+	HookEntityOutput("func_breakable", "OnBreak", OnTrackedMechanismOutput);
+	HookEntityOutput("logic_relay", "OnTrigger", OnTrackedMechanismOutput);
+	HookEntityOutput("logic_relay", "OnSpawn", OnObservedMapOutput);
+	// Track delayed map I/O that can overwrite the restored final state after
+	// players have already been placed. These hooks are map-agnostic and only
+	// observe the output queue, they do not run or suppress map outputs.
+	HookEntityOutput("logic_auto", "OnMapSpawn", OnObservedMapOutput);
+	HookEntityOutput("logic_timer", "OnTimer", OnObservedMapOutput);
+	HookEntityOutput("logic_timer", "OnTimerHigh", OnObservedMapOutput);
+	HookEntityOutput("logic_timer", "OnTimerLow", OnObservedMapOutput);
+	HookEntityOutput("logic_branch", "OnTrue", OnObservedMapOutput);
+	HookEntityOutput("logic_branch", "OnFalse", OnObservedMapOutput);
+	HookEntityOutput("math_counter", "OnHitMin", OnObservedMapOutput);
+	HookEntityOutput("math_counter", "OnHitMax", OnObservedMapOutput);
+	HookEntityOutput("math_counter", "OnGetValue", OnObservedMapOutput);
+	HookEntityOutput("math_counter", "OutValue", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase01", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase02", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase03", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase04", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase05", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase06", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase07", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase08", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase09", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase10", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase11", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase12", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase13", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase14", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase15", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnCase16", OnObservedMapOutput);
+	HookEntityOutput("logic_case", "OnDefault", OnObservedMapOutput);
+	HookEntityOutput("trigger_multiple", "OnTrigger", OnObservedMapOutput);
+	HookEntityOutput("trigger_once", "OnStartTouch", OnObservedMapOutput);
+	HookEntityOutput("trigger_once", "OnEndTouch", OnObservedMapOutput);
+	HookEntityOutput("trigger_multiple", "OnStartTouch", OnObservedMapOutput);
+	HookEntityOutput("trigger_multiple", "OnEndTouch", OnObservedMapOutput);
+	HookEntityOutput("trigger_hurt", "OnHurt", OnObservedMapOutput);
+	HookEntityOutput("trigger_hurt", "OnHurtPlayer", OnObservedMapOutput);
+	HookEntityOutput("func_breakable", "OnHealthChanged", OnObservedMapOutput);
+	HookEntityOutput("func_button", "OnPressed", OnObservedMapOutput);
+	HookEntityOutput("func_button", "OnUseLocked", OnObservedMapOutput);
+	HookEntityOutput("func_button", "OnDamaged", OnObservedMapOutput);
+	HookEntityOutput("func_button", "OnIn", OnObservedMapOutput);
+	HookEntityOutput("func_button", "OnOut", OnObservedMapOutput);
+	HookEntityOutput("func_rot_button", "OnPressed", OnObservedMapOutput);
+	HookEntityOutput("func_rot_button", "OnUseLocked", OnObservedMapOutput);
+	HookEntityOutput("func_rot_button", "OnIn", OnObservedMapOutput);
+	HookEntityOutput("func_rot_button", "OnOut", OnObservedMapOutput);
+	HookEntityOutput("func_door", "OnOpen", OnObservedMapOutput);
+	HookEntityOutput("func_door", "OnClose", OnObservedMapOutput);
+	HookEntityOutput("func_door", "OnFullyOpen", OnObservedMapOutput);
+	HookEntityOutput("func_door", "OnFullyClosed", OnObservedMapOutput);
+	HookEntityOutput("func_door", "OnBlockedOpening", OnObservedMapOutput);
+	HookEntityOutput("func_door", "OnBlockedClosing", OnObservedMapOutput);
+	HookEntityOutput("func_door_rotating", "OnOpen", OnObservedMapOutput);
+	HookEntityOutput("func_door_rotating", "OnClose", OnObservedMapOutput);
+	HookEntityOutput("func_door_rotating", "OnFullyOpen", OnObservedMapOutput);
+	HookEntityOutput("func_door_rotating", "OnFullyClosed", OnObservedMapOutput);
+	HookEntityOutput("func_door_rotating", "OnBlockedOpening", OnObservedMapOutput);
+	HookEntityOutput("func_door_rotating", "OnBlockedClosing", OnObservedMapOutput);
+	HookEntityOutput("prop_door_rotating", "OnOpen", OnObservedMapOutput);
+	HookEntityOutput("prop_door_rotating", "OnClose", OnObservedMapOutput);
+	HookEntityOutput("prop_door_rotating", "OnFullyOpen", OnObservedMapOutput);
+	HookEntityOutput("prop_door_rotating", "OnFullyClosed", OnObservedMapOutput);
+	HookEntityOutput("prop_door_rotating", "OnBlockedOpening", OnObservedMapOutput);
+	HookEntityOutput("prop_door_rotating", "OnBlockedClosing", OnObservedMapOutput);
+	HookEntityOutput("func_movelinear", "OnFullyOpen", OnObservedMapOutput);
+	HookEntityOutput("func_movelinear", "OnFullyClosed", OnObservedMapOutput);
 	HookEvent("infected_hurt", Event_InfectedHurt, EventHookMode_Post);
 	HookEvent("finale_win", Event_FinaleWin, EventHookMode_PostNoCopy);
 	HookEvent("infected_death", Event_InfectedDeath, EventHookMode_Post);
@@ -220,6 +292,7 @@ public void OnGameFrame()
 public void OnMapEnd()
 {
 	EndRestoreProtection(false);
+	ResetWorldOutputWindow();
 	SetMissionClockPaused(true);
 	if (g_RescuePending || !g_DatabaseReady || g_CurrentMatchId <= 0)
 		return;

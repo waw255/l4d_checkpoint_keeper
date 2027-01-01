@@ -1,14 +1,13 @@
 #include "world_registry.inc"
 #include "world_lifts.inc"
 #include "world_mechanisms.inc"
-#include "world_bridge.inc"
+#include "world_lift_links.inc"
 
-StringMap g_RestoreReplayedButtons;
-
-void ResetRestoreButtonReplay()
+void ResetRestoreMechanismState()
 {
-	delete g_RestoreReplayedButtons;
-	g_RestoreReplayedButtons = new StringMap();
+	delete g_RestoreLiftExclusions;
+	g_RestoreLiftExclusions = new StringMap();
+	ResetWorldOutputRestore();
 }
 
 public Action Command_WorldPreview(int client, int args)
@@ -33,19 +32,6 @@ public Action Command_WorldPreview(int client, int args)
 			removed++;
 	}
 	ReplyToCommand(client, "[存档] %s 机关预览：可保存 %d 项，含已消耗 %d 项，上限 %d，恢复开关 %d。", g_CurrentMap, g_SavedWorldEntityCount, removed, g_CvarWorldProgressLimit.IntValue, g_CvarRestoreWorldProgress.IntValue);
-	if (StrEqual(g_CurrentMap, "c5m5_bridge", false))
-	{
-		SavedWorldEntity row;
-		if (g_SavedWorldEntityCount > 0)
-			g_SavedWorldEntities.GetArray(0, row, sizeof(row));
-		if (g_SavedWorldEntityCount > 0 && row.Has(WorldPropBridge))
-		{
-			static const char labels[][] = {"无线电未使用", "无线电已使用", "大桥下降或坡道展开中", "已开放通行"};
-			ReplyToCommand(client, "[存档] 大桥：%s，桥面高度 %.1f。", labels[row.properties[WorldPropBridge]], row.origin[2]);
-		}
-		else
-			ReplyToCommand(client, "[存档] 未识别到可记录的大桥。");
-	}
 	return Plugin_Handled;
 }
 
@@ -59,36 +45,95 @@ bool TracksRemoval(MechanismKind kind, const char[] classname)
 		|| StrEqual(classname, "trigger_once") || StrEqual(classname, "logic_relay");
 }
 
-void RestoreRemovedButton(int entity, int hammerId)
+bool HasFiredMechanismOutput(const char[] key)
 {
-	char key[16];
-	IntToString(hammerId, key, sizeof(key));
-	bool replayed;
-	if (g_RestoreReplayedButtons != null && g_RestoreReplayedButtons.GetValue(key, replayed))
-		return;
-	if (g_RestoreReplayedButtons == null)
-		g_RestoreReplayedButtons = new StringMap();
-	g_RestoreReplayedButtons.SetValue(key, true);
+	bool fired;
+	return g_FiredMechanismOutputs != null && g_FiredMechanismOutputs.GetValue(key, fired) && fired;
+}
 
-	// Replay the map's own output chain so related doors, clips and triggers
-	// reach the state captured by the checkpoint. Lock immediately to keep
-	// delayed restore passes from firing the one-shot button twice.
-	SetMechanismLock(entity, false);
-	AcceptEntityInput(entity, "Press");
-	SetMechanismLock(entity, true);
-	DebugMessage("已重放记录点中已消耗按钮 %d 的 Press 输出。", hammerId);
+bool ShouldSaveMechanismOutput(MechanismKind kind, const char[] classname, const char[] key)
+{
+	if (!HasFiredMechanismOutput(key))
+		return false;
+	return kind == MechanismBreakable || StrEqual(classname, "trigger_once")
+		|| (kind == MechanismSwitch && StrEqual(classname, "logic_relay"));
+}
+
+void CaptureMechanismOutputState(const char[] key, SavedWorldEntity row)
+{
+	if (!HasFiredMechanismOutput(key))
+		return;
+	row.propertyMask |= WORLD_OUTPUT_FIRED;
+	g_FiredMechanismOutputOrder.GetValue(key, row.properties[WorldPropLegacyReserved]);
+	g_FiredMechanismOutputDelay.GetValue(key, row.properties[WorldPropCounter]);
+}
+
+void ReplaySavedLogicRelays(int matchId, int sequence, StringMap live)
+{
+	char query[448];
+	Format(query, sizeof(query), "SELECT hammer_id,property_mask,p3,p4,p10 FROM world_entity_states WHERE match_id=%d AND seq=%d AND classname='logic_relay' AND (property_mask & %d)<>0 ORDER BY p4,hammer_id", matchId, sequence, WORLD_OUTPUT_FIRED);
+	DBResultSet rows = SQL_Query(g_Database, query);
+	if (rows == null)
+	{
+		LogError("读取记录点 #%d 的逻辑中继事件失败，保留当前地图输出状态。", sequence);
+		return;
+	}
+	int replayed;
+	while (rows.FetchRow())
+	{
+		int hammerId = rows.FetchInt(0);
+		int flags = rows.FetchInt(1);
+		int savedDisabled = rows.FetchInt(2);
+		int savedDelayMs = rows.FetchInt(4);
+		char key[16];
+		IntToString(hammerId, key, sizeof(key));
+		if (g_RestoreLiftExclusions != null && g_RestoreLiftExclusions.ContainsKey(key))
+			continue;
+		bool alreadyReplayed;
+		if (g_RestoreReplayedOutputs != null && g_RestoreReplayedOutputs.GetValue(key, alreadyReplayed))
+			continue;
+		int relay = LookupMechanism(live, key, "logic_relay");
+		if (relay == -1)
+		{
+			DebugMessage("已触发逻辑中继 %d 在当前地图不存在，无法重建其输出链。", hammerId);
+			continue;
+		}
+		// A saved one-shot relay may have removed itself. Run its native Trigger
+		// input once on the freshly loaded map so its generic I/O graph can rebuild
+		// dependent entities. Final typed states are applied after this pass.
+		int currentDisabled;
+		if (ReadMechanismDisabled(relay, currentDisabled) && currentDisabled != 0)
+			AcceptEntityInput(relay, "Enable");
+		AcceptEntityInput(relay, "Trigger");
+		if (savedDisabled != 0 && IsValidEntity(relay))
+			AcceptEntityInput(relay, "Disable");
+		if (savedDelayMs > 0)
+		{
+			float pendingUntil = GetGameTime() + float(savedDelayMs) / 1000.0;
+			if (pendingUntil > g_RestoreWorldOutputUntil)
+				g_RestoreWorldOutputUntil = pendingUntil;
+		}
+		if (g_RestoreReplayedOutputs == null)
+			g_RestoreReplayedOutputs = new StringMap();
+		g_RestoreReplayedOutputs.SetValue(key, true);
+		replayed++;
+		DebugMessage("按存档顺序重放逻辑中继 %d 的原生 Trigger 输出，存档标记=%d。", hammerId, flags);
+	}
+	rows.Close();
+	if (replayed > 0)
+		DebugMessage("本次按通用逻辑中继接口重放 %d 条输出链。", replayed);
 }
 
 int MechanismPriority(int entity, MechanismKind kind, SavedWorldEntity initial, SavedWorldEntity row)
 {
-	if (row.propertyMask != initial.propertyMask)
+	if (kind == MechanismElevator || row.propertyMask != initial.propertyMask)
 		return 0;
 	for (int field = 0; field < WorldPropCount; field++)
 	{
 		if (row.Has(field) && row.properties[field] != initial.properties[field])
 			return 0;
 	}
-	if (kind == MechanismButton || kind == MechanismElevator || kind == MechanismLinear || kind == MechanismBranch || kind == MechanismCounter)
+	if (kind == MechanismButton || kind == MechanismLinear || kind == MechanismBranch || kind == MechanismCounter)
 		return 1;
 	if (kind == MechanismBrushDoor || kind == MechanismPropDoor)
 		return 2;
@@ -112,27 +157,18 @@ void CaptureWorldProgress()
 	if (!g_CvarSaveWorldProgress.BoolValue || maximum <= 0)
 		return;
 
-	SavedWorldEntity bridge;
-	int bridgeHammerId = -1;
-	if (CaptureBridge(bridge))
-	{
-		g_SavedWorldEntities.PushArray(bridge, sizeof(bridge));
-		g_SavedWorldEntityCount++;
-		bridgeHammerId = bridge.hammerId;
-	}
-
 	StringMap live = IndexWorldMechanisms(true);
 	StringMapSnapshot keys = g_ObservedMechanisms.Snapshot();
 	ArrayList groups[5];
 	for (int i = 0; i < sizeof(groups); i++)
 		groups[i] = new ArrayList(sizeof(SavedWorldEntity));
-	int candidates = g_SavedWorldEntityCount;
+	int candidates;
 	char key[16];
 	for (int i = 0; i < keys.Length; i++)
 	{
 		keys.GetKey(i, key, sizeof(key));
 		SavedWorldEntity initial;
-		if (!g_ObservedMechanisms.GetArray(key, initial, sizeof(initial)) || initial.hammerId <= 0 || initial.hammerId == bridgeHammerId)
+		if (!g_ObservedMechanisms.GetArray(key, initial, sizeof(initial)) || initial.hammerId <= 0)
 			continue;
 		MechanismKind kind = GetMechanismKind(initial.classname);
 		int entity = LookupMechanism(live, key, initial.classname);
@@ -140,6 +176,13 @@ void CaptureWorldProgress()
 		row.hammerId = initial.hammerId;
 		row.propertyMask = WORLD_TYPED;
 		strcopy(row.classname, sizeof(row.classname), initial.classname);
+		for (int axis = 0; axis < 3; axis++)
+		{
+			row.origin[axis] = 0.0;
+			row.angles[axis] = 0.0;
+		}
+		for (int field = 0; field < WorldPropCount; field++)
+			row.properties[field] = 0;
 		int priority;
 		if (entity == -1)
 		{
@@ -148,11 +191,21 @@ void CaptureWorldProgress()
 			if (live.Size == 0 || live.ContainsKey(key) || !TracksRemoval(kind, row.classname))
 				continue;
 			row.propertyMask |= WORLD_REMOVED;
+			if (ShouldSaveMechanismOutput(kind, row.classname, key))
+				CaptureMechanismOutputState(key, row);
 			priority = 0;
 		}
 		else
 		{
-			if (!CaptureMechanism(entity, kind, row))
+			bool capturedState = CaptureMechanism(entity, kind, row);
+			bool outputFired = ShouldSaveMechanismOutput(kind, row.classname, key);
+			if (outputFired)
+				CaptureMechanismOutputState(key, row);
+			if (kind == MechanismBreakable && outputFired)
+				row.propertyMask |= WORLD_REMOVED;
+			else if (StrEqual(row.classname, "trigger_once") && outputFired)
+				row.Set(WorldPropDisabled, 1);
+			if (!capturedState && (row.propertyMask & WORLD_OUTPUT_FIRED) == 0)
 				continue;
 			priority = MechanismPriority(entity, kind, initial, row);
 		}
@@ -172,8 +225,9 @@ void CaptureWorldProgress()
 		}
 		delete groups[group];
 	}
+	DebugMessage("地图机关快照实际保存 %d 项，识别候选 %d 项，配置容量 %d 项。", g_SavedWorldEntityCount, candidates, maximum);
 	if (candidates > maximum)
-		DebugMessage("地图机关按变化和类型优先级保存 %d/%d 项，可调整 lck_world_progress_limit。", g_SavedWorldEntityCount, candidates);
+		DebugMessage("机关候选超过容量，仍有 %d 项未保存，可调整 lck_world_progress_limit。", candidates - maximum);
 }
 
 void AddWorldProgressQuery(Transaction transaction, int matchId, int sequence)
@@ -203,6 +257,22 @@ void RestoreWorldProgress(int matchId, int sequence)
 		return;
 	}
 	StringMap live = IndexWorldMechanisms(false);
+	// Inspect all platforms before applying any component, regardless of Hammer ID.
+	if (g_RestoreInProgress && g_CvarLandingDirection.IntValue == 1 && result.RowCount > 0)
+	{
+		FindOccupiedPassengerLifts(result, live);
+		if (!result.Rewind())
+		{
+			delete live;
+			delete result;
+			LogError("记录点 #%d 的机关结果集无法重读，保留地图初始状态。", sequence);
+			return;
+		}
+	}
+	// Keep occupied lifts idle. Later checks only reconcile final states and
+	// must never start another output chain or extend the recorded delay.
+	if (g_RestoreInProgress && result.RowCount > 0)
+		ReplaySavedLogicRelays(matchId, sequence, live);
 	int processed, missing, legacy;
 	while (result.FetchRow())
 	{
@@ -222,28 +292,30 @@ void RestoreWorldProgress(int matchId, int sequence)
 		row.angles[0] = result.FetchFloat(WorldPropCount + 6);
 		row.angles[1] = result.FetchFloat(WorldPropCount + 7);
 		row.angles[2] = 0.0;
-		if (row.Has(WorldPropBridge))
-		{
-			if (RestoreBridge(row))
-				processed++;
-			else
-			{
-				missing++;
-				PrintToChatAll("\x04[存档]\x01大桥联动未能完整恢复，请用 !ck_world 检查当前阶段。");
-			}
-			continue;
-		}
 		char key[16];
 		IntToString(row.hammerId, key, sizeof(key));
 		int entity = LookupMechanism(live, key, row.classname);
 		MechanismKind kind = GetMechanismKind(row.classname);
+		if (g_RestoreLiftExclusions != null && g_RestoreLiftExclusions.ContainsKey(key))
+		{
+			processed++;
+			continue;
+		}
 		if ((row.propertyMask & WORLD_REMOVED) != 0 && TracksRemoval(kind, row.classname))
 		{
+			if (kind == MechanismSwitch && StrEqual(row.classname, "logic_relay")
+				&& (row.propertyMask & WORLD_OUTPUT_FIRED) != 0)
+			{
+				// ReplaySavedLogicRelays already fired the native output. A self-
+				// removing relay should be gone now. Remove it only if it survived.
+				if (entity != -1)
+					RemoveEntity(entity);
+				processed++;
+				continue;
+			}
 			if (entity != -1)
 			{
-				if (kind == MechanismButton)
-					RestoreRemovedButton(entity, row.hammerId);
-				else if (kind == MechanismNav)
+				if (kind == MechanismNav)
 					AcceptEntityInput(entity, "UnblockNav");
 				else
 					RemoveEntity(entity);
