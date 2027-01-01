@@ -63,6 +63,9 @@ void ResetWorldTracking()
 {
 	delete g_ObservedMechanisms;
 	g_ObservedMechanisms = new StringMap();
+	delete g_SavedWorldEntities;
+	g_SavedWorldEntities = null;
+	g_SavedWorldEntityCount = 0;
 	ResetBridgeTracking();
 }
 

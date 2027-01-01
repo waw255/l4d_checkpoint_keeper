@@ -1,9 +1,9 @@
-#define PLUGIN_VERSION "0.6.19"
+#define PLUGIN_VERSION "0.6.20"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
 #define MAX_RECONNECT_CACHE_ENTRIES 256
-#define MAX_WORLD_STATE_ENTITIES 256
+#define MAX_WORLD_STATE_ENTITIES 1000000
 #define MAX_GAME_STATS_SERIALIZED 6144
 #define GAME_STAT_VALUE_COUNT 512
 #define GAME_STAT_SCALAR_COUNT 56
@@ -195,9 +195,14 @@ bool g_SurvivorDamageSaved[MAXPLAYERS + 1];
 bool g_SurvivorDamageYielded[MAXPLAYERS + 1];
 bool g_ProtectionBufferPaused[MAXPLAYERS + 1];
 bool g_ProtectionPlayerWasInside[MAXPLAYERS + 1];
+bool g_ProtectionITPaused[MAXPLAYERS + 1];
+bool g_ProtectionHostTimescaleSaved;
+bool g_ProtectionHostTimescaleYielded;
 int g_ProtectionClientEndTime[MAXPLAYERS + 1];
 int g_SurvivorPreviousDamage[MAXPLAYERS + 1];
 int g_EntityPreviousMoveType[MAX_TRACKED_ENTITIES];
+float g_ProtectionITRemaining[MAXPLAYERS + 1];
+char g_ProtectionPreviousHostTimescale[32];
 RestoreProtectionMode g_ProtectionMode;
 int g_ProtectionEndTime;
 int g_ProtectionLastCountdown;
@@ -245,7 +250,7 @@ int g_SavedBotOrdinal[MAXPLAYERS + 1];
 int g_SavedBotCount;
 ArrayList g_SavedEntities;
 SavedEntity g_SavedSharedSupplies[MAX_SHARED_SUPPLIES];
-SavedWorldEntity g_SavedWorldEntities[MAX_WORLD_STATE_ENTITIES];
+ArrayList g_SavedWorldEntities;
 StringMap g_ReconnectCache;
 int g_SavedPlayerCount;
 int g_SavedEntityCount;

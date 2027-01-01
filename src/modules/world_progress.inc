@@ -18,16 +18,21 @@ public Action Command_WorldPreview(int client, int args)
 	int removed;
 	for (int i = 0; i < g_SavedWorldEntityCount; i++)
 	{
-		if (g_SavedWorldEntities[i].propertyMask & WORLD_REMOVED)
+		SavedWorldEntity row;
+		g_SavedWorldEntities.GetArray(i, row, sizeof(row));
+		if (row.propertyMask & WORLD_REMOVED)
 			removed++;
 	}
 	ReplyToCommand(client, "[存档] %s 机关预览：可保存 %d 项，含已消耗 %d 项，上限 %d，恢复开关 %d。", g_CurrentMap, g_SavedWorldEntityCount, removed, g_CvarWorldProgressLimit.IntValue, g_CvarRestoreWorldProgress.IntValue);
 	if (StrEqual(g_CurrentMap, "c5m5_bridge", false))
 	{
-		if (g_SavedWorldEntityCount > 0 && g_SavedWorldEntities[0].Has(WorldPropBridge))
+		SavedWorldEntity row;
+		if (g_SavedWorldEntityCount > 0)
+			g_SavedWorldEntities.GetArray(0, row, sizeof(row));
+		if (g_SavedWorldEntityCount > 0 && row.Has(WorldPropBridge))
 		{
 			static const char labels[][] = {"无线电未使用", "无线电已使用", "大桥下降或坡道展开中", "已开放通行"};
-			ReplyToCommand(client, "[存档] 大桥：%s，桥面高度 %.1f。", labels[g_SavedWorldEntities[0].properties[WorldPropBridge]], g_SavedWorldEntities[0].origin[2]);
+			ReplyToCommand(client, "[存档] 大桥：%s，桥面高度 %.1f。", labels[row.properties[WorldPropBridge]], row.origin[2]);
 		}
 		else
 			ReplyToCommand(client, "[存档] 未识别到可记录的大桥。");
@@ -67,6 +72,10 @@ int MechanismPriority(int entity, MechanismKind kind, SavedWorldEntity initial, 
 void CaptureWorldProgress()
 {
 	g_SavedWorldEntityCount = 0;
+	if (g_SavedWorldEntities == null)
+		g_SavedWorldEntities = new ArrayList(sizeof(SavedWorldEntity));
+	else
+		g_SavedWorldEntities.Clear();
 	int maximum = g_CvarWorldProgressLimit.IntValue;
 	if (!g_CvarSaveWorldProgress.BoolValue || maximum <= 0)
 		return;
@@ -75,7 +84,8 @@ void CaptureWorldProgress()
 	int bridgeHammerId = -1;
 	if (CaptureBridge(bridge))
 	{
-		g_SavedWorldEntities[g_SavedWorldEntityCount++] = bridge;
+		g_SavedWorldEntities.PushArray(bridge, sizeof(bridge));
+		g_SavedWorldEntityCount++;
 		bridgeHammerId = bridge.hammerId;
 	}
 
@@ -123,7 +133,9 @@ void CaptureWorldProgress()
 	{
 		for (int i = 0; i < groups[group].Length && g_SavedWorldEntityCount < maximum; i++)
 		{
-			groups[group].GetArray(i, g_SavedWorldEntities[g_SavedWorldEntityCount], sizeof(SavedWorldEntity));
+			SavedWorldEntity row;
+			groups[group].GetArray(i, row, sizeof(row));
+			g_SavedWorldEntities.PushArray(row, sizeof(row));
 			g_SavedWorldEntityCount++;
 		}
 		delete groups[group];
@@ -137,9 +149,11 @@ void AddWorldProgressQuery(Transaction transaction, int matchId, int sequence)
 	char query[1024];
 	for (int i = 0; i < g_SavedWorldEntityCount; i++)
 	{
+		SavedWorldEntity row;
+		g_SavedWorldEntities.GetArray(i, row, sizeof(row));
 		char escapedClass[128];
-		SQL_EscapeString(g_Database, g_SavedWorldEntities[i].classname, escapedClass, sizeof(escapedClass));
-		Format(query, sizeof(query), "INSERT INTO world_entity_states(match_id,seq,hammer_id,classname,x,y,z,pitch,yaw,property_mask,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11) VALUES(%d,%d,%d,'%s',%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)", matchId, sequence, g_SavedWorldEntities[i].hammerId, escapedClass, g_SavedWorldEntities[i].origin[0], g_SavedWorldEntities[i].origin[1], g_SavedWorldEntities[i].origin[2], g_SavedWorldEntities[i].angles[0], g_SavedWorldEntities[i].angles[1], g_SavedWorldEntities[i].propertyMask, g_SavedWorldEntities[i].properties[0], g_SavedWorldEntities[i].properties[1], g_SavedWorldEntities[i].properties[2], g_SavedWorldEntities[i].properties[3], g_SavedWorldEntities[i].properties[4], g_SavedWorldEntities[i].properties[5], g_SavedWorldEntities[i].properties[6], g_SavedWorldEntities[i].properties[7], g_SavedWorldEntities[i].properties[8], g_SavedWorldEntities[i].properties[9], g_SavedWorldEntities[i].properties[10], g_SavedWorldEntities[i].properties[11]);
+		SQL_EscapeString(g_Database, row.classname, escapedClass, sizeof(escapedClass));
+		Format(query, sizeof(query), "INSERT INTO world_entity_states(match_id,seq,hammer_id,classname,x,y,z,pitch,yaw,property_mask,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11) VALUES(%d,%d,%d,'%s',%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d)", matchId, sequence, row.hammerId, escapedClass, row.origin[0], row.origin[1], row.origin[2], row.angles[0], row.angles[1], row.propertyMask, row.properties[0], row.properties[1], row.properties[2], row.properties[3], row.properties[4], row.properties[5], row.properties[6], row.properties[7], row.properties[8], row.properties[9], row.properties[10], row.properties[11]);
 		transaction.AddQuery(query, 3);
 	}
 }

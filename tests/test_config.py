@@ -51,7 +51,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(keys["lck_archive_strategy"], "3")
         self.assertEqual(keys["lck_archive_limit"], "4")
         self.assertEqual(keys["lck_vote_mode"], "native")
-        self.assertEqual(keys["lck_special_zombie_limit"], "8")
+        self.assertEqual(keys["lck_zombie_limit"], "128")
+        self.assertEqual(keys["lck_special_zombie_limit"], "16")
+        self.assertEqual(keys["lck_world_progress_limit"], "256")
+        self.assertIn('// Minimum: "256"\n// Maximum: "1000000"\nlck_world_progress_limit', self.cfg)
         for key in ("lck_match_limit", "lck_point_limit", "lck_zombie_limit"):
             self.assertIn('// Maximum: "4294967295"\n' + key, self.cfg)
         for key in ("lck_point_interval", "lck_vote_duration", "lck_rescue_vote_cooldown",

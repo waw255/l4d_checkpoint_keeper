@@ -20,8 +20,8 @@ void CreateConVars()
 	g_CvarPointLimit = CreateConVar("lck_point_limit", "60", "每局累积的记录点上限。", FCVAR_NOTIFY, true, 1.0);
 	g_CvarVoteMode = CreateConVar("lck_vote_mode", "native", "投票界面：menu 为 SourceMod 菜单，native 为 NativeVotes 原生界面。", FCVAR_NOTIFY);
 	g_CvarVoteMajority = CreateConVar("lck_vote_majority", "50", "投票所需赞成票比例。必须超过该比例。", FCVAR_NOTIFY, true, 1.0, true, 100.0);
-	g_CvarZombieLimit = CreateConVar("lck_zombie_limit", "64", "每个记录点最多保存的普通感染者数量。0=不保存普通感染者。", FCVAR_NOTIFY, true, 0.0);
-	g_CvarSpecialZombieLimit = CreateConVar("lck_special_zombie_limit", "8", "每个记录点最多保存的特感数量，优先 Tank 和 Witch。0=不保存特感。", FCVAR_NOTIFY, true, 0.0, true, 32.0);
+	g_CvarZombieLimit = CreateConVar("lck_zombie_limit", "128", "每个记录点最多保存的普通感染者数量。0=不保存普通感染者。", FCVAR_NOTIFY, true, 0.0);
+	g_CvarSpecialZombieLimit = CreateConVar("lck_special_zombie_limit", "16", "每个记录点最多保存的特感数量，优先 Tank 和 Witch。0=不保存特感。", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 	g_CvarVoteDuration = CreateConVar("lck_vote_duration", "20", "恢复和救援投票的持续时间，单位为秒。", FCVAR_NOTIFY, true, 10.0, true, 32767.0);
 	g_CvarReconnectRestore = CreateConVar("lck_reconnect_restore", "1", "重连同一对局时优先恢复内存快照，其次读取最近的正式记录点。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarReconnectCrossChapter = CreateConVar("lck_reconnect_cross_chapter", "0", "重连时是否启用正式记录点回退和跨章节状态恢复。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
@@ -51,7 +51,7 @@ void CreateConVars()
 	g_CvarSaveWorldProgress = CreateConVar("lck_save_world_progress", "0", "保存按钮、门、电梯、逻辑开关及大桥等机关状态？0=禁用，1=启用。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarRestoreWorldProgress = CreateConVar("lck_restore_world_progress", "0", "明确恢复记录点时恢复机关？同章节恢复会重载本章。0=禁用，1=启用。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarRestoreSkipIntro = CreateConVar("lck_restore_skip_intro", "1", "恢复记录点时是否跳过本章开头动画并等待导演释放幸存者位置。0=保留动画，1=跳过动画。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_CvarWorldProgressLimit = CreateConVar("lck_world_progress_limit", "64", "每个记录点最多保存的机关数，优先大桥及已变化的机关。0=不保存。", FCVAR_NOTIFY, true, 0.0, true, float(MAX_WORLD_STATE_ENTITIES));
+	g_CvarWorldProgressLimit = CreateConVar("lck_world_progress_limit", "256", "每个记录点最多保存的机关数，优先大桥及已变化的机关。", FCVAR_NOTIFY, true, 256.0, true, float(MAX_WORLD_STATE_ENTITIES));
 
 	// Existing ConVars keep the old engine bounds across a hot reload.
 	RegisterCapacity(g_CvarMatchLimit);
@@ -66,6 +66,8 @@ void CreateConVars()
 	g_CvarLandingDirection.SetBounds(ConVarBound_Upper, true, 2.0);
 	g_CvarArchiveStrategy.SetBounds(ConVarBound_Lower, true, 1.0);
 	g_CvarArchiveStrategy.SetBounds(ConVarBound_Upper, true, 3.0);
+	g_CvarWorldProgressLimit.SetBounds(ConVarBound_Lower, true, 256.0);
+	g_CvarWorldProgressLimit.SetBounds(ConVarBound_Upper, true, float(MAX_WORLD_STATE_ENTITIES));
 }
 
 #define CAPACITY_MAX "4294967295"

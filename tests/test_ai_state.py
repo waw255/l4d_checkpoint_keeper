@@ -110,6 +110,37 @@ class AIStateTests(unittest.TestCase):
         stats = (MODULES / "game_stats.inc").read_text(encoding="utf-8")
         self.assertIn("if (array == 4 && carried)", stats)
 
+    def test_restore_lock_pauses_simulation_and_lifts_survivors(self):
+        protection = (MODULES / "protection.inc").read_text(encoding="utf-8")
+        lock = protection.split("if (g_ProtectionMode == ProtectionLock)", 1)[1].split(
+            "else", 1)[0]
+        self.assertIn("PauseHostSimulation();", lock)
+        self.assertIn("FreezeAllEntities(true);", lock)
+        self.assertIn("PauseBoomedTimers();", protection)
+        self.assertIn('hostTimescale.SetFloat(0.0001);', protection)
+        self.assertIn("hostTimescale.SetString(g_ProtectionPreviousHostTimescale);", protection)
+        self.assertIn('EmitSoundToAll("buttons/button14.wav");', protection)
+        self.assertIn("TR_TraceHullFilterEx(start, end", protection)
+        self.assertIn("raised[2] += 8.0;", protection)
+        self.assertIn("TR_TraceHullFilterEx(clearanceStart, raised", protection)
+        restore = (MODULES / "restore.inc").read_text(encoding="utf-8")
+        self.assertIn("LiftRestoredSurvivors();", restore)
+        lifecycle = (MODULES / "lifecycle.inc").read_text(encoding="utf-8")
+        lock_input = lifecycle.split("public Action OnPlayerRunCmd", 1)[1].split(
+            "public void OnEntityDestroyed", 1)[0]
+        self.assertIn("buttons = 0;", lock_input)
+        self.assertIn("movement[2] = 0.0;", lock_input)
+
+    def test_world_state_limit_uses_bounded_dynamic_storage(self):
+        state = (MODULES / "state.inc").read_text(encoding="utf-8")
+        self.assertIn("#define MAX_WORLD_STATE_ENTITIES 1000000", state)
+        self.assertIn("ArrayList g_SavedWorldEntities;", state)
+        self.assertNotIn("SavedWorldEntity g_SavedWorldEntities[", state)
+        world = (MODULES / "world_progress.inc").read_text(encoding="utf-8")
+        self.assertIn("g_SavedWorldEntities = new ArrayList(sizeof(SavedWorldEntity));", world)
+        registry = (MODULES / "world_registry.inc").read_text(encoding="utf-8")
+        self.assertIn("delete g_SavedWorldEntities;", registry)
+
 
 if __name__ == "__main__":
     unittest.main()

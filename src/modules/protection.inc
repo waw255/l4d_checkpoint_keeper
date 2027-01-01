@@ -34,13 +34,14 @@ void StartRestoreProtection()
 
 	g_ProtectionActive = true;
 	PauseTemporaryHealthDecay();
+	PauseBoomedTimers();
 	SetMissionClockPaused(true);
 	SetSurvivorDamageProtection(true);
-	FreezeHostiles(true);
 	if (g_ProtectionMode == ProtectionLock)
 	{
+		PauseHostSimulation();
+		FreezeAllEntities(true);
 		StopSurvivorMovement();
-		FreezeSurvivorBots(true);
 		g_ProtectionEndTime = GetTime() + g_CvarProtectionSeconds.IntValue;
 		g_ProtectionLastCountdown = g_CvarProtectionSeconds.IntValue + 1;
 		for (int client = 1; client <= MaxClients; client++)
@@ -50,6 +51,7 @@ void StartRestoreProtection()
 	}
 	else
 	{
+		FreezeHostiles(true);
 		g_ProtectionHalfWidth = g_CvarSafeZoneWidth.FloatValue * 0.5;
 		g_ProtectionHalfDepth = g_CvarSafeZoneDepth.FloatValue * 0.5;
 		g_ProtectionEndTime = GetTime() + g_CvarSafeZoneTimeout.IntValue;
@@ -75,11 +77,12 @@ public Action Timer_RestoreProtection(Handle timer)
 		return Plugin_Stop;
 
 	PauseTemporaryHealthDecay();
-	FreezeHostiles(true);
+	PauseBoomedTimers();
 	SetSurvivorDamageProtection(true);
 	if (g_ProtectionMode == ProtectionLock)
 	{
-		FreezeSurvivorBots(true);
+		PauseHostSimulation();
+		FreezeAllEntities(true);
 		for (int client = 1; client <= MaxClients; client++)
 		{
 			if (!IsHumanClient(client) || g_ProtectionClientEndTime[client] > 0)
@@ -102,11 +105,11 @@ public Action Timer_RestoreProtection(Handle timer)
 		return Plugin_Continue;
 	}
 
+	FreezeHostiles(true);
 	int leavingClient = FindHumanLeavingSafeZone();
 	if (leavingClient > 0)
 	{
 		PrintToChatAll("\x04[存档]\x01%N 已离开集结区，恢复点保护解除。", leavingClient);
-		EmitSoundToAll("buttons/blip1.wav");
 		EndRestoreProtection(true);
 		return Plugin_Stop;
 	}
@@ -207,6 +210,155 @@ void FreezeHostiles(bool freeze)
 		if (IsClientInGame(client) && GetClientTeam(client) == 3)
 			SetEntityFrozen(client, freeze);
 	}
+}
+
+void FreezeAllEntities(bool freeze)
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientInGame(client) && IsPlayerAlive(client))
+			SetEntityFrozen(client, freeze);
+	}
+	int maximum = GetMaxEntities();
+	if (maximum > MAX_TRACKED_ENTITIES)
+		maximum = MAX_TRACKED_ENTITIES;
+	for (int entity = MaxClients + 1; entity < maximum; entity++)
+	{
+		if (IsValidEntity(entity))
+			SetEntityFrozen(entity, freeze);
+	}
+}
+
+void PauseHostSimulation()
+{
+	if (g_ProtectionHostTimescaleYielded)
+		return;
+	ConVar hostTimescale = FindConVar("host_timescale");
+	if (hostTimescale == null)
+		return;
+	float current = hostTimescale.FloatValue;
+	if (g_ProtectionHostTimescaleSaved)
+	{
+		if (FloatAbs(current - 0.0001) <= 0.00001)
+			return;
+		g_ProtectionHostTimescaleSaved = false;
+		g_ProtectionHostTimescaleYielded = true;
+		DebugMessage("检测到其他插件或管理员修改 host_timescale，恢复锁定让出全局模拟速度。");
+		return;
+	}
+	if (FloatAbs(current - 0.0001) <= 0.00001 || (current > 0.0 && FloatAbs(current - 1.0) > 0.00001))
+	{
+		g_ProtectionHostTimescaleYielded = true;
+		DebugMessage("host_timescale 当前为 %.4f，保留其他插件或服务器设置。", current);
+		return;
+	}
+	hostTimescale.GetString(g_ProtectionPreviousHostTimescale, sizeof(g_ProtectionPreviousHostTimescale));
+	hostTimescale.SetFloat(0.0001);
+	g_ProtectionHostTimescaleSaved = true;
+	DebugMessage("恢复锁定期间将 host_timescale 暂停到 0.0001，冻结实体、投掷物和酸液的游戏时间。");
+}
+
+void RestoreHostSimulation()
+{
+	if (!g_ProtectionHostTimescaleSaved)
+	{
+		g_ProtectionHostTimescaleYielded = false;
+		return;
+	}
+	ConVar hostTimescale = FindConVar("host_timescale");
+	if (hostTimescale != null && FloatAbs(hostTimescale.FloatValue - 0.0001) <= 0.00001)
+		hostTimescale.SetString(g_ProtectionPreviousHostTimescale);
+	else
+		DebugMessage("解除锁定时 host_timescale 已被外部修改，保留外部设置。");
+	g_ProtectionHostTimescaleSaved = false;
+	g_ProtectionHostTimescaleYielded = false;
+	g_ProtectionPreviousHostTimescale[0] = '\0';
+}
+
+void PauseBoomedTimers()
+{
+	float now = GetGameTime();
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!IsClientInGame(client) || (GetClientTeam(client) != 2 && GetClientTeam(client) != 3)
+			|| !IsPlayerAlive(client) || !HasEntProp(client, Prop_Send, "m_itTimer"))
+			continue;
+		float expiry = GetEntPropFloat(client, Prop_Send, "m_itTimer", 1);
+		if (!g_ProtectionITPaused[client])
+		{
+			if (expiry <= now)
+				continue;
+			g_ProtectionITRemaining[client] = expiry - now;
+			g_ProtectionITPaused[client] = true;
+		}
+		else if (expiry > now + g_ProtectionITRemaining[client] + 0.5)
+		{
+			// Preserve a fresh bile application that occurs during protection.
+			g_ProtectionITRemaining[client] = expiry - now;
+		}
+		else if (expiry <= now && GetEntPropFloat(client, Prop_Send, "m_itTimer", 1) == 0.0)
+		{
+			g_ProtectionITPaused[client] = false;
+			g_ProtectionITRemaining[client] = 0.0;
+			continue;
+		}
+		SetEntPropFloat(client, Prop_Send, "m_itTimer", now + g_ProtectionITRemaining[client], 1);
+	}
+}
+
+void LiftRestoredSurvivors()
+{
+	static const float mins[3] = {-16.0, -16.0, 0.0};
+	static const float maxs[3] = {16.0, 16.0, 72.0};
+	static const float scanHeights[] = {64.0, 48.0, 32.0, 16.0};
+	int lifted;
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!IsClientInGame(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client))
+			continue;
+		float origin[3], start[3], end[3], target[3], normal[3];
+		GetClientAbsOrigin(client, origin);
+		for (int scan = 0; scan < sizeof(scanHeights); scan++)
+		{
+			start = origin;
+			end = origin;
+			start[2] += scanHeights[scan];
+			end[2] -= 48.0;
+			Handle trace = TR_TraceHullFilterEx(start, end, mins, maxs, MASK_PLAYERSOLID, TraceIgnoreLiftedSurvivor, client);
+			bool valid = !TR_StartSolid(trace) && !TR_AllSolid(trace) && TR_DidHit(trace);
+			if (valid)
+			{
+				TR_GetPlaneNormal(trace, normal);
+				TR_GetEndPosition(target, trace);
+				valid = normal[2] >= 0.65 && target[2] > origin[2] - 48.0 && target[2] < origin[2] + scanHeights[scan];
+			}
+			delete trace;
+			if (!valid)
+				continue;
+			float clearanceStart[3], raised[3];
+			clearanceStart = target;
+			raised = target;
+			clearanceStart[2] += 1.0;
+			raised[2] += 8.0;
+			Handle clearance = TR_TraceHullFilterEx(clearanceStart, raised, mins, maxs, MASK_PLAYERSOLID, TraceIgnoreLiftedSurvivor, client);
+			bool canLift = !TR_StartSolid(clearance) && !TR_AllSolid(clearance) && !TR_DidHit(clearance);
+			delete clearance;
+			if (!canLift)
+				continue;
+			// Leave enough headroom for a visible, natural fall after protection ends.
+			target = raised;
+			TeleportEntity(client, target, NULL_VECTOR, NULL_VECTOR);
+			lifted++;
+			break;
+		}
+	}
+	if (lifted > 0)
+		DebugMessage("恢复落点已给 %d 名存活幸存者留出下落空间。", lifted);
+}
+
+public bool TraceIgnoreLiftedSurvivor(int entity, int mask, any client)
+{
+	return entity != client && (entity <= 0 || entity > MaxClients);
 }
 
 void FreezeSurvivorBots(bool freeze)
@@ -378,11 +530,13 @@ void EndRestoreProtection(bool announce)
 	if (!g_ProtectionActive)
 		return;
 	PauseTemporaryHealthDecay();
+	PauseBoomedTimers();
 	g_ProtectionActive = false;
 	SetMissionClockPaused(false);
 	g_ProtectionLastCountdown = 0;
 	SetDirectorSpawningAllowed(true);
 	FreezeHostiles(false);
+	FreezeAllEntities(false);
 	FreezeSurvivorBots(false);
 	SetSurvivorDamageProtection(false);
 	for (int client = 1; client <= MaxClients; client++)
@@ -392,11 +546,17 @@ void EndRestoreProtection(bool announce)
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
 		g_ProtectionBufferPaused[client] = false;
+		g_ProtectionITPaused[client] = false;
+		g_ProtectionITRemaining[client] = 0.0;
 		g_SurvivorDamageSaved[client] = false;
 		g_SurvivorDamageYielded[client] = false;
 	}
 	if (announce)
+	{
 		PrintToChatAll("\x04[存档]\x01恢复保护已结束，游戏操作已恢复。\x01");
+		EmitSoundToAll("buttons/button14.wav");
+	}
+	RestoreHostSimulation();
 }
 
 void SetDirectorSpawningAllowed(bool allowed)

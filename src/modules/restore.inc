@@ -348,6 +348,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	g_CurrentMatchId = matchId;
 	StartMissionDurationOverride(missionDuration, missionWipes);
 	g_RestoreInProgress = false;
+	LiftRestoredSurvivors();
 	StartRestoreProtection();
 	PrintToChatAll("\x04[存档]\x01已恢复对局 \x05%d\x01 的记录点 #%d。", matchId, sequence);
 }

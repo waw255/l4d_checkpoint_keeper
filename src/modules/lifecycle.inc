@@ -127,6 +127,8 @@ public void OnMapStart()
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
 		g_ProtectionBufferPaused[client] = false;
+		g_ProtectionITPaused[client] = false;
+		g_ProtectionITRemaining[client] = 0.0;
 		g_SurvivorDamageSaved[client] = false;
 		g_SurvivorDamageYielded[client] = false;
 		g_EntityMoveTypeSaved[client] = false;
@@ -165,6 +167,7 @@ public void OnMapStart()
 	g_RoundStatsSealed = false;
 	g_BeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	PrecacheSound("buttons/blip1.wav", true);
+	PrecacheSound("buttons/button14.wav", true);
 
 	if (g_DatabaseReady)
 	{
@@ -233,6 +236,8 @@ public void OnClientPutInServer(int client)
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
 		g_ProtectionBufferPaused[client] = false;
+		g_ProtectionITPaused[client] = false;
+		g_ProtectionITRemaining[client] = 0.0;
 		g_SurvivorDamageSaved[client] = false;
 		g_SurvivorDamageYielded[client] = false;
 		g_EntityMoveTypeSaved[client] = false;
@@ -275,6 +280,8 @@ public void OnClientDisconnect(int client)
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
 		g_ProtectionBufferPaused[client] = false;
+		g_ProtectionITPaused[client] = false;
+		g_ProtectionITRemaining[client] = 0.0;
 	}
 	if (client <= 0 || client > MaxClients || IsFakeClient(client) || g_RescuePending || !g_DatabaseReady || g_CurrentMatchId <= 0)
 		return;
@@ -316,20 +323,25 @@ public void OnClientDisconnect(int client)
 
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float movement[3], float angles[3], int &weapon)
 {
-	if (!g_ProtectionActive || !IsClientInGame(client) || GetClientTeam(client) != 2)
+	if (!g_ProtectionActive || !IsClientInGame(client))
+		return Plugin_Continue;
+	if (g_ProtectionMode == ProtectionLock)
+	{
+		buttons = 0;
+		impulse = 0;
+		weapon = 0;
+		movement[0] = 0.0;
+		movement[1] = 0.0;
+		movement[2] = 0.0;
+		return Plugin_Changed;
+	}
+	if (GetClientTeam(client) != 2)
 		return Plugin_Continue;
 	if (GetEntityMoveType(client) == MOVETYPE_NONE)
 		return Plugin_Continue;
 
 	static const int movementButtons = IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_JUMP | IN_DUCK | IN_SPEED;
-	if (g_ProtectionMode == ProtectionLock && !IsFakeClient(client))
-	{
-		buttons &= ~movementButtons;
-		movement[0] = 0.0;
-		movement[1] = 0.0;
-		movement[2] = 0.0;
-	}
-	else if (g_ProtectionMode == ProtectionSafeZone)
+	if (g_ProtectionMode == ProtectionSafeZone)
 	{
 		buttons &= movementButtons;
 		impulse = 0;
