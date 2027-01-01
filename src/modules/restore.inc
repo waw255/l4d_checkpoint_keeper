@@ -566,7 +566,7 @@ void RestorePlayers(int matchId, int sequence)
 	}
 
 	char query[512];
-	Format(query, sizeof(query), "SELECT steamid,x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,incap_count,revive_count,alive,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,game_stats,weapon1_script,weapon1_dual,incapacitated,hanging,pre_incap_health,pre_incap_buffer,pinned_class,charger_pummel,boomed_remaining,pin_x,pin_y,pin_z FROM player_states WHERE match_id=%d AND seq=%d AND cache_only=0 ORDER BY steamid", matchId, sequence);
+	Format(query, sizeof(query), "SELECT steamid,x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,incap_count,revive_count,alive,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,game_stats,weapon1_script,weapon1_dual,incapacitated,hanging,pre_incap_health,pre_incap_buffer,pinned_class,charger_pummel,boomed_remaining,pin_x,pin_y,pin_z,third_strike,going_to_die FROM player_states WHERE match_id=%d AND seq=%d AND cache_only=0 ORDER BY steamid", matchId, sequence);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 	{
@@ -604,6 +604,8 @@ void RestorePlayers(int matchId, int sequence)
 		int savedPreIncapHealth = result.FetchInt(33);
 		int savedPreIncapBuffer = result.FetchInt(34);
 		float boomedRemaining = result.FetchFloat(37);
+		bool thirdStrike = result.FetchInt(41) != 0;
+		bool goingToDie = result.FetchInt(42) != 0;
 		DebugMessage("恢复玩家 %s（客户端=%d）：目标存活=%d，目标倒地=%d，当前存活=%d，当前血量=%d。", steamid, client, shouldBeAlive, shouldBeIncapacitated, IsPlayerAlive(client), IsPlayerAlive(client) ? GetClientHealth(client) : 0);
 		if (shouldBeAlive && !IsPlayerAlive(client))
 			L4D_RespawnPlayer(client);
@@ -627,6 +629,7 @@ void RestorePlayers(int matchId, int sequence)
 		SetEntityHealth(client, result.FetchInt(9));
 		SetEntPropFloat(client, Prop_Send, "m_healthBuffer", GetDecayedBufferHealth(result.FetchFloat(10), g_RestoreSnapshotTime));
 		SetEntPropFloat(client, Prop_Send, "m_healthBufferTime", GetGameTime());
+		RestoreExtendedDeathState(client, thirdStrike, goingToDie);
 		RestoreInventory(client, result);
 		RestoreBoomedState(client, boomedRemaining);
 		RestoreGameStatistics(client, gameStats);
@@ -672,6 +675,17 @@ void RestorePlayers(int matchId, int sequence)
 		TeleportToValidRestorePosition(client, g_RestorePointOrigins[slot], g_RestorePointAngles[slot], NULL_VECTOR);
 		guest++;
 	}
+}
+
+void RestoreExtendedDeathState(int client, bool thirdStrike, bool goingToDie)
+{
+	if (!IsPlayerAlive(client))
+		return;
+	if (HasEntProp(client, Prop_Send, "m_bIsOnThirdStrike"))
+		SetEntProp(client, Prop_Send, "m_bIsOnThirdStrike", thirdStrike ? 1 : 0);
+	if (HasEntProp(client, Prop_Send, "m_isGoingToDie"))
+		SetEntProp(client, Prop_Send, "m_isGoingToDie", goingToDie ? 1 : 0);
+	DebugMessage("恢复玩家 %N 的黑白与临终标记：黑白=%d，临终=%d。", client, thirdStrike, goingToDie);
 }
 
 void RestoreSurvivorCondition(int client, bool incapacitated)

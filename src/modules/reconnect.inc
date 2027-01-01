@@ -208,7 +208,7 @@ bool RestoreSinglePlayer(int client, int matchId, int sequence)
 	char query[1024];
 	if (sequence <= 0)
 		return false;
-	Format(query, sizeof(query), "SELECT x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,alive,weapon0,weapon1,weapon2,weapon3,weapon4,COALESCE(NULLIF(p.state_map,''),c.map),COALESCE(NULLIF(p.captured_at,0),c.created_at),p.clip0,p.clip1,p.clip2,p.clip3,p.clip4,p.reserve0,p.upgrade0,p.upgraded_loaded0,p.incap_count,p.incapacitated,p.game_stats,p.weapon1_script,p.weapon1_dual,p.hanging,p.pre_incap_health,p.pre_incap_buffer,p.pinned_class,p.charger_pummel,p.pin_x,p.pin_y,p.pin_z,p.boomed_remaining FROM player_states p JOIN checkpoints c ON c.match_id=p.match_id AND c.seq=p.seq WHERE p.match_id=%d AND p.seq=%d AND p.steamid='%s'", matchId, sequence, escaped);
+	Format(query, sizeof(query), "SELECT x,y,z,pitch,yaw,velx,vely,velz,health,buffer_health,buffer_time,alive,weapon0,weapon1,weapon2,weapon3,weapon4,COALESCE(NULLIF(p.state_map,''),c.map),COALESCE(NULLIF(p.captured_at,0),c.created_at),p.clip0,p.clip1,p.clip2,p.clip3,p.clip4,p.reserve0,p.upgrade0,p.upgraded_loaded0,p.incap_count,p.incapacitated,p.game_stats,p.weapon1_script,p.weapon1_dual,p.hanging,p.pre_incap_health,p.pre_incap_buffer,p.pinned_class,p.charger_pummel,p.pin_x,p.pin_y,p.pin_z,p.boomed_remaining,p.third_strike,p.going_to_die FROM player_states p JOIN checkpoints c ON c.match_id=p.match_id AND c.seq=p.seq WHERE p.match_id=%d AND p.seq=%d AND p.steamid='%s'", matchId, sequence, escaped);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null || !result.FetchRow())
 	{
@@ -263,6 +263,8 @@ bool RestoreSinglePlayerRow(int client, DBResultSet result)
 	for (int i = 0; i < 3; i++)
 		player.pinnedOrigin[i] = result.FetchFloat(37 + i);
 	player.boomedRemaining = result.FetchFloat(40);
+	player.thirdStrike = result.FetchInt(41) != 0;
+	player.goingToDie = result.FetchInt(42) != 0;
 	return ApplyReconnectPlayer(client, player);
 }
 
@@ -335,6 +337,7 @@ bool ApplyReconnectPlayer(int client, SavedPlayer player)
 	SetEntityHealth(client, player.health);
 	SetEntPropFloat(client, Prop_Send, "m_healthBuffer", GetDecayedBufferHealth(player.bufferHealth, player.capturedAt));
 	SetEntPropFloat(client, Prop_Send, "m_healthBufferTime", GetGameTime());
+	RestoreExtendedDeathState(client, player.thirdStrike, player.goingToDie);
 	RestoreReconnectInventory(client, player);
 	RestoreBoomedState(client, player.boomedRemaining);
 	if (sameMap && player.pinnedClass > 0)

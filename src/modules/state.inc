@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.13"
+#define PLUGIN_VERSION "0.6.14"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
@@ -107,6 +107,8 @@ enum struct SavedPlayer
 	int incapCount;
 	int alive;
 	bool incapacitated;
+	bool thirdStrike;
+	bool goingToDie;
 	bool hanging;
 	int preIncapHealth;
 	int preIncapBuffer;

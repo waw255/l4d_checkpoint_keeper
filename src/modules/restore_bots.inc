@@ -58,7 +58,7 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 		if (IsClientInGame(other) && IsFakeClient(other) && GetClientTeam(other) == 2 && GetEntProp(other, Prop_Send, "m_survivorCharacter") == character)
 			ordinal++;
 	}
-	Format(query, sizeof(query), "SELECT name,health,buffer_health,buffer_time,incap_count,alive,incapacitated,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,captured_at,weapon1_script,weapon1_dual,hanging,pre_incap_health,pre_incap_buffer,boomed_remaining,game_stats FROM ai_states WHERE match_id=%d AND seq=%d AND character=%d AND bot_ordinal=%d", matchId, sequence, character, ordinal);
+	Format(query, sizeof(query), "SELECT name,health,buffer_health,buffer_time,incap_count,alive,incapacitated,weapon0,weapon1,weapon2,weapon3,weapon4,clip0,clip1,clip2,clip3,clip4,reserve0,upgrade0,upgraded_loaded0,captured_at,weapon1_script,weapon1_dual,hanging,pre_incap_health,pre_incap_buffer,boomed_remaining,game_stats,third_strike,going_to_die FROM ai_states WHERE match_id=%d AND seq=%d AND character=%d AND bot_ordinal=%d", matchId, sequence, character, ordinal);
 	DBResultSet row = SQL_Query(g_Database, query);
 	if (row == null || !row.FetchRow())
 	{
@@ -91,6 +91,7 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 		SetEntityHealth(bot, health);
 		SetEntPropFloat(bot, Prop_Send, "m_healthBuffer", GetDecayedBufferHealth(row.FetchFloat(2), savedAt));
 		SetEntPropFloat(bot, Prop_Send, "m_healthBufferTime", GetGameTime());
+		RestoreExtendedDeathState(bot, row.FetchInt(28) != 0, row.FetchInt(29) != 0);
 		RestoreBotInventory(bot, row);
 		RestoreBoomedState(bot, row.FetchFloat(26));
 	}

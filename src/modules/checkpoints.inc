@@ -205,7 +205,7 @@ void CaptureBotStates()
 		snapshot.incapCount = GetEntProp(bot, Prop_Send, "m_currentReviveCount");
 		snapshot.alive = IsPlayerAlive(bot) ? 1 : 0;
 		snapshot.incapacitated = GetEntProp(bot, Prop_Send, "m_isIncapacitated") != 0;
-	CaptureExtendedPlayerState(bot, snapshot);
+		CaptureExtendedPlayerState(bot, snapshot);
 		for (int slot = 0; slot < 5; slot++)
 		{
 			int weapon = GetPlayerWeaponSlot(bot, slot);
@@ -266,7 +266,7 @@ int CapturePlayerStates(int departing)
 			furthest = percent;
 	}
 	for (int i = 0; i < g_SavedPlayerCount; i++)
-		DebugMessage("采集玩家 %s：存活=%d，倒地=%d，主武器=%s，副武器=%s，近战脚本=%s，双持=%d。", g_SavedPlayers[i].name, g_SavedPlayers[i].alive, g_SavedPlayers[i].incapacitated, g_SavedPlayers[i].weapon0, g_SavedPlayers[i].weapon1, g_SavedPlayers[i].meleeScript, g_SavedPlayers[i].dualPistols);
+		DebugMessage("采集玩家 %s：存活=%d，倒地=%d，黑白=%d，临终=%d，主武器=%s，副武器=%s，近战脚本=%s，双持=%d。", g_SavedPlayers[i].name, g_SavedPlayers[i].alive, g_SavedPlayers[i].incapacitated, g_SavedPlayers[i].thirdStrike, g_SavedPlayers[i].goingToDie, g_SavedPlayers[i].weapon0, g_SavedPlayers[i].weapon1, g_SavedPlayers[i].meleeScript, g_SavedPlayers[i].dualPistols);
 	return furthest;
 }
 
@@ -329,6 +329,8 @@ bool CapturePlayerState(int client, int playerIndex)
 void CaptureExtendedPlayerState(int client, SavedPlayer player)
 {
 	player.hanging = HasEntProp(client, Prop_Send, "m_isHangingFromLedge") && GetEntProp(client, Prop_Send, "m_isHangingFromLedge") != 0;
+	player.thirdStrike = HasEntProp(client, Prop_Send, "m_bIsOnThirdStrike") && GetEntProp(client, Prop_Send, "m_bIsOnThirdStrike") != 0;
+	player.goingToDie = HasEntProp(client, Prop_Send, "m_isGoingToDie") && GetEntProp(client, Prop_Send, "m_isGoingToDie") != 0;
 	if (GetFeatureStatus(FeatureType_Native, "L4D2Direct_GetPreIncapHealth") == FeatureStatus_Available)
 		player.preIncapHealth = L4D2Direct_GetPreIncapHealth(client);
 	if (GetFeatureStatus(FeatureType_Native, "L4D2Direct_GetPreIncapHealthBuffer") == FeatureStatus_Available)
