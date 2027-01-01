@@ -24,6 +24,14 @@
 ./build.ps1 -SourceModPath "<SourceMod 安装目录>/addons/sourcemod" -WarningsAsErrors
 ```
 
+编译并生成可部署压缩包：
+
+```powershell
+./package.ps1 -SourceModPath "<SourceMod 安装目录>/addons/sourcemod"
+```
+
+脚本会从 `PLUGIN_VERSION` 读取版本号，先以警告视为错误的方式编译，再生成 `build/l4d_checkpoint_keeper-<版本号>.zip`。压缩包包含插件、默认配置和项目文档。重复运行会覆盖同版本压缩包。
+
 将 `build/l4d_checkpoint_keeper.smx` 复制到 `left4dead2/addons/sourcemod/plugins/`，将 `configs/l4d_checkpoint_keeper.cfg` 复制到 `left4dead2/cfg/sourcemod/`。首次加载会在 SourceMod 配置目录生成配置文件。
 
 ## 常用命令
