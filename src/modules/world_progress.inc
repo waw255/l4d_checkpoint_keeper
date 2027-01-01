@@ -149,7 +149,7 @@ void RestoreWorldProgress(int matchId, int sequence)
 	if (!g_CvarRestoreWorldProgress.BoolValue)
 		return;
 	char query[320];
-	Format(query, sizeof(query), "SELECT hammer_id,classname,property_mask,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,z FROM world_entity_states WHERE match_id=%d AND seq=%d ORDER BY hammer_id", matchId, sequence);
+	Format(query, sizeof(query), "SELECT hammer_id,classname,property_mask,p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,x,y,z,pitch,yaw FROM world_entity_states WHERE match_id=%d AND seq=%d ORDER BY hammer_id", matchId, sequence);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 	{
@@ -171,9 +171,13 @@ void RestoreWorldProgress(int matchId, int sequence)
 		}
 		for (int field = 0; field < WorldPropCount; field++)
 			row.properties[field] = result.FetchInt(field + 3);
+		for (int axis = 0; axis < 3; axis++)
+			row.origin[axis] = result.FetchFloat(WorldPropCount + 3 + axis);
+		row.angles[0] = result.FetchFloat(WorldPropCount + 6);
+		row.angles[1] = result.FetchFloat(WorldPropCount + 7);
+		row.angles[2] = 0.0;
 		if (row.Has(WorldPropBridge))
 		{
-			row.origin[2] = result.FetchFloat(3 + WorldPropCount);
 			if (RestoreBridge(row))
 				processed++;
 			else
