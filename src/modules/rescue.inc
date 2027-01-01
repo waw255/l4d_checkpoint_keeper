@@ -18,6 +18,9 @@ void RestartChapterForRescue()
 		PrintToChatAll("\x04[存档]\x01游戏未接受重开请求。");
 		return;
 	}
+	// A rescue reloads this chapter. Seal the live counters before OnMapStart
+	// so their campaign totals survive the map reset and can be reapplied.
+	SealCampaignRound();
 	CreateTimer(60.0, Timer_RescueTimeout, g_LastRescueVoteAt);
 }
 
@@ -34,6 +37,8 @@ public Action Timer_RescueTimeout(Handle timer, any voteTime)
 public void Event_KeeperRoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	BeginWorldRound();
+	g_RoundStatsSealed = false;
+	CreateTimer(0.5, Timer_ApplyCampaignTotals, g_CampaignGeneration, TIMER_FLAG_NO_MAPCHANGE);
 	// A normal chapter transition is not a player reconnect. The transition
 	// guard remains until a real disconnect in this chapter.
 	if (!g_RescuePending)
@@ -48,6 +53,7 @@ public void Event_KeeperRoundStart(Event event, const char[] name, bool dontBroa
 		return;
 
 	ResetReconnectCache();
+	CreateTimer(0.5, Timer_ApplyCampaignTotals, g_CampaignGeneration, TIMER_FLAG_NO_MAPCHANGE);
 	g_LastSnapshotAt = GetTime();
 	g_LastSnapshotAttemptAt = 0;
 	for (int client = 1; client <= MaxClients; client++)

@@ -15,7 +15,7 @@ void BringSurvivorBotsToTeam(int matchId, int sequence)
 	float stopped[3] = {0.0, 0.0, 0.0};
 	for (int bot = 1; bot <= MaxClients; bot++)
 	{
-		if (!IsClientInGame(bot) || !IsFakeClient(bot) || GetClientTeam(bot) != 2)
+		if (!IsClientInGame(bot) || !IsFakeClient(bot) || GetClientTeam(bot) != 2 || !IsPlayerAlive(bot))
 			continue;
 		RestoreSavedBotStatus(bot, matchId, sequence);
 		// A saved dead state may have just killed this currently alive bot.
@@ -50,7 +50,7 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 {
 	if (!g_CvarSaveAI.BoolValue)
 		return;
-	char query[384];
+	char query[640];
 	int character = GetEntProp(bot, Prop_Send, "m_survivorCharacter");
 	int ordinal;
 	for (int other = 1; other < bot; other++)
@@ -66,7 +66,6 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 		return;
 	}
 	int health = row.FetchInt(1);
-	int savedAt = row.FetchInt(20);
 	bool alive = row.FetchInt(5) != 0;
 	bool incapacitated = row.FetchInt(6) != 0;
 	char gameStats[MAX_GAME_STATS_SERIALIZED];
@@ -84,12 +83,12 @@ void RestoreSavedBotStatus(int bot, int matchId, int sequence)
 		DebugMessage("幸存者 AI %N 在目标记录点已死亡，恢复为死亡状态。", bot);
 		return;
 	}
-	SetEntProp(bot, Prop_Send, "m_currentReviveCount", row.FetchInt(4));
 	RestoreSurvivorCondition(bot, incapacitated);
 	if (IsPlayerAlive(bot) && (!incapacitated || L4D_IsPlayerIncapacitated(bot)))
 	{
+		SetEntProp(bot, Prop_Send, "m_currentReviveCount", row.FetchInt(4));
 		SetEntityHealth(bot, health);
-		SetEntPropFloat(bot, Prop_Send, "m_healthBuffer", GetDecayedBufferHealth(row.FetchFloat(2), savedAt));
+		SetEntPropFloat(bot, Prop_Send, "m_healthBuffer", row.FetchFloat(2));
 		SetEntPropFloat(bot, Prop_Send, "m_healthBufferTime", GetGameTime());
 		RestoreExtendedDeathState(bot, row.FetchInt(28) != 0, row.FetchInt(29) != 0);
 		RestoreBotInventory(bot, row);

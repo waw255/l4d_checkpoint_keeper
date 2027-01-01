@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.17"
+#define PLUGIN_VERSION "0.6.19"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
@@ -6,6 +6,7 @@
 #define MAX_WORLD_STATE_ENTITIES 256
 #define MAX_GAME_STATS_SERIALIZED 6144
 #define GAME_STAT_VALUE_COUNT 512
+#define GAME_STAT_SCALAR_COUNT 56
 #define MAX_GAME_STAT_ARRAY_LENGTH 160
 #define SNAPSHOT_FLAG_SAFE_ROOM (1 << 0)
 #define SNAPSHOT_FLAG_ADMIN (1 << 1)
@@ -157,6 +158,9 @@ Database g_Database;
 bool g_DatabaseReady;
 bool g_SnapshotInFlight;
 bool g_StatsRestoreInFlight;
+bool g_RoundStatsSealed;
+bool g_CampaignShotCoverage;
+bool g_LatePluginLoad;
 bool g_ReconnectRestoreDamage[MAXPLAYERS + 1];
 bool g_NaturalTransition;
 // Keep personal snapshots across natural campaign chapter changes only.
@@ -189,6 +193,7 @@ bool g_EntityMoveTypeSaved[MAX_TRACKED_ENTITIES];
 bool g_EntityFreezeYielded[MAX_TRACKED_ENTITIES];
 bool g_SurvivorDamageSaved[MAXPLAYERS + 1];
 bool g_SurvivorDamageYielded[MAXPLAYERS + 1];
+bool g_ProtectionBufferPaused[MAXPLAYERS + 1];
 bool g_ProtectionPlayerWasInside[MAXPLAYERS + 1];
 int g_ProtectionClientEndTime[MAXPLAYERS + 1];
 int g_SurvivorPreviousDamage[MAXPLAYERS + 1];
@@ -199,9 +204,12 @@ int g_ProtectionLastCountdown;
 int g_BeamSprite;
 bool g_MissionDurationOverrideActive;
 int g_MissionDurationOverrideBase;
-float g_MissionDurationOverrideEngineStart;
+float g_MissionClockGameStart;
 int g_MissionDurationResourceRef = INVALID_ENT_REFERENCE;
-int g_MissionDurationLastApplied = -1;
+int g_MissionWipes = -1;
+int g_MissionClockMatch;
+bool g_MissionClockPaused;
+bool g_MissionHasWipes;
 float g_MissionDurationSearchAfter;
 float g_ProtectionCenter[3];
 float g_ProtectionHalfWidth;
@@ -253,7 +261,6 @@ char g_MenuChapterMap[MAXPLAYERS + 1][64];
 int g_RestorePointCount;
 int g_RestoreOldCount;
 int g_RestoreConnectedCount;
-int g_RestoreSnapshotTime;
 int g_RestoreOldClients[MAXPLAYERS + 1];
 int g_RestoreOldTargetIndices[MAXPLAYERS + 1];
 int g_RestoreConnectedClients[MAXPLAYERS + 1];

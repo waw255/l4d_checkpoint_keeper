@@ -1,5 +1,6 @@
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int maxlength)
 {
+	g_LatePluginLoad = late;
 	MarkNativeAsOptional("L4D2NativeVote_IsAllowNewVote");
 	MarkNativeAsOptional("L4D2NativeVote.L4D2NativeVote");
 	MarkNativeAsOptional("L4D2NativeVote.SetDisplayText");
@@ -20,6 +21,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int maxleng
 public void OnPluginStart()
 {
 	CreateConVars();
+	InitCampaignTotals();
 	AutoExecConfig(true, "l4d_checkpoint_keeper");
 	char chaptersTranslation[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, chaptersTranslation, sizeof(chaptersTranslation), "translations/chapters.phrases.txt");
@@ -42,10 +44,13 @@ public void OnPluginStart()
 
 	HookEvent("player_entered_checkpoint", Event_EnteredCheckpoint, EventHookMode_PostNoCopy);
 	HookEvent("player_left_safe_area", Event_LeftSafeArea, EventHookMode_PostNoCopy);
+	HookEvent("mission_lost", Event_MissionLost, EventHookMode_PostNoCopy);
 	HookEvent("map_transition", Event_MapTransition, EventHookMode_PostNoCopy);
 	HookEvent("round_start", Event_KeeperRoundStart, EventHookMode_PostNoCopy);
 	HookEvent("gameinstructor_nodraw", Event_RestoreIntroStarted, EventHookMode_PostNoCopy);
 	HookEntityOutput("trigger_finale", "UseStart", OnBridgeUseStart);
+	HookEvent("infected_hurt", Event_InfectedHurt, EventHookMode_Post);
+	HookEvent("finale_win", Event_FinaleWin, EventHookMode_PostNoCopy);
 	HookEvent("infected_death", Event_InfectedDeath, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 	HookEvent("tank_killed", Event_TankKilled, EventHookMode_Post);
@@ -100,14 +105,12 @@ public void OnPluginStart()
 	SQL_FastQuery(g_Database, "DELETE FROM keeper_state WHERE key='pending_restore'");
 
 	g_DatabaseReady = true;
-	LoadMissionDurationOverride();
 	PrintToServer("[Checkpoint Keeper] v%s 已加载，SQLite 数据库：%s", PLUGIN_VERSION, DATABASE_NAME);
 }
 
 public void OnMapStart()
 {
 	g_MissionDurationResourceRef = INVALID_ENT_REFERENCE;
-	g_MissionDurationLastApplied = -1;
 	g_MissionDurationSearchAfter = 0.0;
 	bool carryReconnectCache = g_CarryReconnectCache;
 	g_CarryReconnectCache = false;
@@ -123,6 +126,7 @@ public void OnMapStart()
 			g_ReconnectPending[client] = false;
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
+		g_ProtectionBufferPaused[client] = false;
 		g_SurvivorDamageSaved[client] = false;
 		g_SurvivorDamageYielded[client] = false;
 		g_EntityMoveTypeSaved[client] = false;
@@ -148,11 +152,17 @@ public void OnMapStart()
 	g_ModeWarningIssued = false;
 	GetCurrentMap(g_CurrentMap, sizeof(g_CurrentMap));
 	IndexCampaignNames();
+	bool preserveCampaignTotals = g_RescuePending && StrEqual(g_RescueMap, g_CurrentMap, false);
 	if (g_RescuePending && !StrEqual(g_RescueMap, g_CurrentMap, false))
 		g_RescuePending = false;
 	ResetWorldTracking();
 	if (!carryReconnectCache)
+	{
 		ResetReconnectCache();
+	}
+	if (!carryReconnectCache && !preserveCampaignTotals)
+		ResetCampaignTotals();
+	g_RoundStatsSealed = false;
 	g_BeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	PrecacheSound("buttons/blip1.wav", true);
 
@@ -177,6 +187,8 @@ public void OnMapStart()
 public void OnConfigsExecuted()
 {
 	// Left 4 DHooks initializes the chapter pointer during map startup.
+	if (GetCurrentChapterSafe() > 1)
+		g_CampaignShotCoverage = false;
 	ResumeOrCreateMatch();
 	ObserveWorldMechanisms();
 	ApplyMissionDurationOverride();
@@ -184,12 +196,15 @@ public void OnConfigsExecuted()
 
 public void OnGameFrame()
 {
-	ApplyMissionDurationOverride();
+	// Retry only until the manager entity is discovered and hooked.
+	if (g_MissionDurationOverrideActive && g_MissionDurationResourceRef == INVALID_ENT_REFERENCE)
+		ApplyMissionDurationOverride();
 }
 
 public void OnMapEnd()
 {
 	EndRestoreProtection(false);
+	SetMissionClockPaused(true);
 	if (g_RescuePending || !g_DatabaseReady || g_CurrentMatchId <= 0)
 		return;
 
@@ -201,6 +216,7 @@ public void OnMapEnd()
 public void OnPluginEnd()
 {
 	EndRestoreProtection(false);
+	PersistMissionClock();
 	FlushAllStatistics();
 }
 
@@ -209,12 +225,14 @@ public void OnClientPutInServer(int client)
 	if (client > 0 && client <= MaxClients)
 	{
 		ResetClientStatistics(client);
+		ResetShotCounts(client);
 		g_ReconnectRestoreDamage[client] = false;
 		g_RestoreHanging[client] = false;
 		g_RestorePreIncapHealth[client] = 0;
 		g_RestorePreIncapBuffer[client] = 0;
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
+		g_ProtectionBufferPaused[client] = false;
 		g_SurvivorDamageSaved[client] = false;
 		g_SurvivorDamageYielded[client] = false;
 		g_EntityMoveTypeSaved[client] = false;
@@ -256,6 +274,7 @@ public void OnClientDisconnect(int client)
 		g_EntityFreezeYielded[client] = false;
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
+		g_ProtectionBufferPaused[client] = false;
 	}
 	if (client <= 0 || client > MaxClients || IsFakeClient(client) || g_RescuePending || !g_DatabaseReady || g_CurrentMatchId <= 0)
 		return;
@@ -324,6 +343,12 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float movem
 
 public void OnEntityDestroyed(int entity)
 {
+	if (entity > MaxClients && g_MissionDurationResourceRef != INVALID_ENT_REFERENCE
+		&& EntRefToEntIndex(g_MissionDurationResourceRef) == entity)
+	{
+		g_MissionDurationResourceRef = INVALID_ENT_REFERENCE;
+		g_MissionDurationSearchAfter = 0.0;
+	}
 	if (entity > 0 && entity < MAX_TRACKED_ENTITIES)
 	{
 		g_EntityMoveTypeSaved[entity] = false;

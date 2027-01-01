@@ -8,10 +8,10 @@ import unittest
 MODULES = Path(__file__).resolve().parents[1] / "src/modules"
 
 
-def sql(module, prefix):
+def sql(module, prefix, occurrence=0):
     source = (MODULES / f"{module}.inc").read_text(encoding="utf-8")
-    statement, = re.findall(r'"(' + re.escape(prefix) + r'[^"]*)"', source)
-    return statement
+    statements = re.findall(r'"(' + re.escape(prefix) + r'[^"]*)"', source)
+    return statements[occurrence]
 
 
 class RestoreMenuTests(unittest.TestCase):
@@ -34,20 +34,21 @@ class RestoreMenuTests(unittest.TestCase):
             (23, 8, 30, "c7m3_port", 3, 2, 1, -1),
             (24, 8, 30, "c6m3_port", 3, 2, 1, -1),
         ]:
-            self.db.execute(self.insert % (*point, 0, 0))
+            self.db.execute(self.insert % (*point, 0, 0, 0, 0))
 
     def test_last_save_order_and_stable_ids(self):
-        matches = sql("restore_menu", "SELECT m.id,")
-        rows = self.db.execute(matches % (0, 0, 0, 70)).fetchall()
+        matches = sql("restore_menu", "SELECT m.id,", 1)
+        rows = self.db.execute(matches % (0, 0, "70")).fetchall()
         self.assertEqual([r[:4] for r in rows], [
             (18, "c5m5_bridge", 40, 4),
             (24, "c6m3_port", 30, 1),
             (23, "c7m3_port", 30, 1)])
-        self.assertEqual(self.db.execute(matches % (0, 0, 0, 1)).fetchall(), rows[:1])
-        self.assertEqual(self.db.execute(matches % (0, 0, 1, 70)).fetchall()[-1][0], 25)
+        self.assertEqual(self.db.execute(matches % (0, 0, "1")).fetchall(), rows[:1])
+        deleting = sql("restore_menu", "SELECT m.id,")
+        self.assertEqual(self.db.execute(deleting % "70").fetchall()[-1][0], 25)
 
     def test_chapter_totals_and_newest_first(self):
-        chapters = sql("restore_menu", "SELECT map,chapter,COUNT(")
+        chapters = sql("restore_menu", "SELECT map,chapter,COUNT(", 0)
         self.assertEqual(self.db.execute(chapters % (18, 0)).fetchall(),
                          [("c5m4_quarter", 4, 1), ("c5m5_bridge", 5, 3)])
         points = sql("restore_menu", "SELECT seq,created_at,route_percent")
@@ -62,10 +63,10 @@ class RestoreMenuTests(unittest.TestCase):
         db.execute(schema.replace(", route_percent INTEGER NOT NULL DEFAULT -1", ""))
         db.execute("INSERT INTO checkpoints(match_id,seq,created_at,map,chapter,flags,player_count,archive_tier) VALUES (18,7,123,'c5m5_bridge',5,2,1,1)")
         db.execute(sql("database", "ALTER TABLE checkpoints ADD COLUMN route_percent"))
-        db.execute(self.insert % (18, 8, 456, "c5m5_bridge", 5, 2, 1, 13, 0, 0))
-        self.assertEqual([row[:8] + row[9:] for row in db.execute("SELECT * FROM checkpoints ORDER BY seq").fetchall()], [
-            (18, 7, 123, "c5m5_bridge", 5, 2, 1, 1, -1),
-            (18, 8, 456, "c5m5_bridge", 5, 2, 1, 0, 13)])
+        db.execute(self.insert % (18, 8, 456, "c5m5_bridge", 5, 2, 1, 13, 0, 0, 0, 0))
+        self.assertEqual(db.execute(
+            "SELECT seq,route_percent FROM checkpoints ORDER BY seq").fetchall(),
+            [(7, -1), (8, 13)])
 
     def test_infected_counts_exclude_supplies_and_other_snapshots(self):
         preview = sql("restore_confirm", "SELECT c.map,c.chapter,")
@@ -73,7 +74,7 @@ class RestoreMenuTests(unittest.TestCase):
         entities = ["infected", "infected", "special_1", "special_6",
                     "special_8", "witch", "witch_bride", "special_7"]
         self.db.executemany(
-            "INSERT INTO entities VALUES (?,?,?,?,1,2,3,0,0)",
+            "INSERT INTO entities(match_id,seq,entity_index,classname,x,y,z,pitch,yaw) VALUES (?,?,?,?,1,2,3,0,0)",
             [(18, 8, i, name) for i, name in enumerate(entities)] +
             [(18, 8, -1, "infected"), (18, 9, 0, "special_8"), (23, 8, 0, "witch")])
         self.assertEqual(self.db.execute(preview % (18, 8)).fetchone(),

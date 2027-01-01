@@ -318,14 +318,17 @@ bool ApplyReconnectPlayer(int client, SavedPlayer player)
 	{
 		// Chapter-local coordinates, ledges and attackers are invalid in the
 		// next map. Keep the takeover position and carry only personal state.
-		GetClientAbsOrigin(client, player.origin);
-		GetClientAbsAngles(client, player.angles);
+		// Leave the new chapter’s spawn position, view and velocity untouched.
 		player.pinnedClass = 0;
 		player.boomedRemaining = 0.0;
 	}
 	else if (StrEqual(reconnectPosition, "teammate", false))
+	{
 		GetNearestSurvivorOrigin(client, player.origin);
-	TeleportToValidRestorePosition(client, player.origin, player.angles, player.velocity);
+		TeleportToValidRestorePosition(client, player.origin, player.angles, NULL_VECTOR);
+	}
+	else
+		TeleportToValidRestorePosition(client, player.origin, player.angles, player.velocity);
 	RestoreSurvivorCondition(client, player.incapacitated);
 	if (!IsPlayerAlive(client))
 	{
@@ -335,7 +338,7 @@ bool ApplyReconnectPlayer(int client, SavedPlayer player)
 	}
 	SetEntProp(client, Prop_Send, "m_currentReviveCount", player.incapCount);
 	SetEntityHealth(client, player.health);
-	SetEntPropFloat(client, Prop_Send, "m_healthBuffer", GetDecayedBufferHealth(player.bufferHealth, player.capturedAt));
+	SetEntPropFloat(client, Prop_Send, "m_healthBuffer", player.bufferHealth);
 	SetEntPropFloat(client, Prop_Send, "m_healthBufferTime", GetGameTime());
 	RestoreExtendedDeathState(client, player.thirdStrike, player.goingToDie);
 	RestoreReconnectInventory(client, player);

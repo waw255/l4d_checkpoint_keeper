@@ -282,7 +282,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 		return;
 	}
 	char query[512];
-	Format(query, sizeof(query), "SELECT seq,map,created_at,mission_duration FROM checkpoints WHERE match_id=%d AND seq=%d", matchId, requestedSequence);
+	Format(query, sizeof(query), "SELECT seq,map,mission_duration,mission_wipes FROM checkpoints WHERE match_id=%d AND seq=%d", matchId, requestedSequence);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null || !result.FetchRow())
 	{
@@ -297,8 +297,8 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	int sequence = result.FetchInt(0);
 	char snapshotMap[64];
 	result.FetchString(1, snapshotMap, sizeof(snapshotMap));
-	g_RestoreSnapshotTime = result.FetchInt(2);
-	int missionDuration = result.FetchInt(3);
+	int missionDuration = result.FetchInt(2);
+	int missionWipes = result.FetchInt(3);
 	result.Close();
 	if (!IsSafeMapName(snapshotMap))
 	{
@@ -321,6 +321,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	}
 
 	ResetReconnectCache();
+	ResetCampaignTotals();
 	// Any permitted explicit restore applies the selected team checkpoint.
 	// The checkpoint creator or an original participant need not be present.
 	// Personal player data still matches each player by SteamID.
@@ -345,7 +346,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	Format(update, sizeof(update), "DELETE FROM keeper_state WHERE key='pending_restore'");
 	SQL_FastQuery(g_Database, update);
 	g_CurrentMatchId = matchId;
-	StartMissionDurationOverride(missionDuration);
+	StartMissionDurationOverride(missionDuration, missionWipes);
 	g_RestoreInProgress = false;
 	StartRestoreProtection();
 	PrintToChatAll("\x04[存档]\x01已恢复对局 \x05%d\x01 的记录点 #%d。", matchId, sequence);
@@ -627,7 +628,7 @@ void RestorePlayers(int matchId, int sequence)
 		RestoreSurvivorCondition(client, shouldBeIncapacitated);
 		SetEntProp(client, Prop_Send, "m_currentReviveCount", result.FetchInt(12));
 		SetEntityHealth(client, result.FetchInt(9));
-		SetEntPropFloat(client, Prop_Send, "m_healthBuffer", GetDecayedBufferHealth(result.FetchFloat(10), g_RestoreSnapshotTime));
+		SetEntPropFloat(client, Prop_Send, "m_healthBuffer", result.FetchFloat(10));
 		SetEntPropFloat(client, Prop_Send, "m_healthBufferTime", GetGameTime());
 		RestoreExtendedDeathState(client, thirdStrike, goingToDie);
 		RestoreInventory(client, result);
@@ -1060,16 +1061,6 @@ int FindClientBySteamId(const char[] steamid)
 bool IsHumanClient(int client)
 {
 	return client > 0 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client) && GetClientTeam(client) == 2;
-}
-
-float GetDecayedBufferHealth(float savedHealth, int savedAt)
-{
-	float elapsed = float(GetTime() - savedAt);
-	if (elapsed < 0.0)
-		elapsed = 0.0;
-	float decayRate = g_CvarTempHealthDecay == null ? 0.27 : g_CvarTempHealthDecay.FloatValue;
-	float restored = savedHealth - elapsed * decayRate;
-	return restored > 0.0 ? restored : 0.0;
 }
 
 void ClearPendingRestore()

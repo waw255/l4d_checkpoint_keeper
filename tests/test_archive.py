@@ -32,7 +32,7 @@ class ArchiveTests(unittest.TestCase):
             "INSERT INTO checkpoints(match_id,seq,created_at,map,flags,archive_tier,special) "
             "VALUES (?,?,1,'c5m5_bridge',?,?,?)", (match, seq, flags, tier, special))
         self.db.execute(
-            "INSERT INTO entities VALUES (?,?,0,'infected',1,2,3,0,0)", (match, seq))
+            "INSERT INTO entities(match_id,seq,entity_index,classname,x,y,z,pitch,yaw) VALUES (?,?,0,'infected',1,2,3,0,0)", (match, seq))
 
     def points(self, match=1, special=0):
         return [row[0] for row in self.db.execute(
@@ -129,7 +129,7 @@ class ArchiveTests(unittest.TestCase):
         for i in range(1, 6):
             self.insert(i, special=1)
         self.db.execute(special_query % (1, 1, 3))
-        self.assertEqual(self.points(special=1), [1, 2, 3])
+        self.assertEqual(self.points(special=1), [3, 4, 5])
         self.assertEqual(self.points(), [])
 
     def test_manual_points_outside_strategy_still_count_toward_total_limit(self):
@@ -168,7 +168,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(self.db.execute(query).fetchone(), (1, 0))
         self.db.execute("UPDATE entities SET classname='witch_bride' WHERE match_id=1")
         self.assertEqual(self.db.execute(query).fetchone(), (0, 1))
-        self.db.execute("INSERT INTO entities VALUES(1,1,1,'infected',0,0,0,0,0)")
+        self.db.execute("INSERT INTO entities(match_id,seq,entity_index,classname,x,y,z,pitch,yaw) VALUES(1,1,1,'infected',0,0,0,0,0)")
         self.assertEqual(self.db.execute(query).fetchone(), (1, 1))
 
     def test_rank_rounding_and_sparse_ids(self):

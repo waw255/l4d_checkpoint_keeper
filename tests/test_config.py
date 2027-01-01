@@ -14,7 +14,10 @@ class ConfigTests(unittest.TestCase):
         self.settings = re.findall(r'^(lck_\w+) "([^"]*)"$', self.cfg, re.M)
 
     def test_defaults(self):
-        registered = re.findall(r'CreateConVar\("(lck_\w+)", "([^"]*)"', self.source)
+        registered = [
+            item for item in re.findall(r'CreateConVar\("(lck_\w+)", "([^"]*)"', self.source)
+            if not item[0].startswith("lck_internal_")
+        ]
         self.assertTrue(registered)
         self.assertEqual(len(dict(registered)), len(registered))
         self.assertCountEqual(registered, self.settings)

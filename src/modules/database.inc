@@ -6,9 +6,9 @@ bool CreateDatabaseSchema()
 		"PRAGMA journal_mode=WAL;",
 		"PRAGMA synchronous=FULL;",
 		"PRAGMA busy_timeout=5000;",
-		"CREATE TABLE IF NOT EXISTS matches (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, map TEXT NOT NULL, campaign TEXT NOT NULL DEFAULT '', chapter INTEGER NOT NULL DEFAULT 0, participants TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, natural_transition INTEGER NOT NULL DEFAULT 0);",
+		"CREATE TABLE IF NOT EXISTS matches (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, map TEXT NOT NULL, campaign TEXT NOT NULL DEFAULT '', chapter INTEGER NOT NULL DEFAULT 0, participants TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, natural_transition INTEGER NOT NULL DEFAULT 0, last_seq INTEGER NOT NULL DEFAULT 0);",
 		"CREATE TABLE IF NOT EXISTS rescue_statistics (match_id INTEGER PRIMARY KEY,restarts INTEGER NOT NULL DEFAULT 0,FOREIGN KEY(match_id) REFERENCES matches(id) ON DELETE CASCADE);",
-		"CREATE TABLE IF NOT EXISTS checkpoints (match_id INTEGER NOT NULL, seq INTEGER NOT NULL, created_at INTEGER NOT NULL, map TEXT NOT NULL, chapter INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, player_count INTEGER NOT NULL DEFAULT 0, archive_tier INTEGER NOT NULL DEFAULT 0, route_percent INTEGER NOT NULL DEFAULT -1, special INTEGER NOT NULL DEFAULT 0, mission_duration INTEGER NOT NULL DEFAULT -1, PRIMARY KEY (match_id, seq), FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE);",
+		"CREATE TABLE IF NOT EXISTS checkpoints (match_id INTEGER NOT NULL, seq INTEGER NOT NULL, created_at INTEGER NOT NULL, map TEXT NOT NULL, chapter INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, player_count INTEGER NOT NULL DEFAULT 0, archive_tier INTEGER NOT NULL DEFAULT 0, route_percent INTEGER NOT NULL DEFAULT -1, special INTEGER NOT NULL DEFAULT 0, mission_duration INTEGER NOT NULL DEFAULT -1, mission_wipes INTEGER NOT NULL DEFAULT -1, PRIMARY KEY (match_id, seq), FOREIGN KEY (match_id) REFERENCES matches(id) ON DELETE CASCADE);",
 		"CREATE TABLE IF NOT EXISTS player_states (match_id INTEGER NOT NULL, seq INTEGER NOT NULL, steamid TEXT NOT NULL, name TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, pitch REAL NOT NULL, yaw REAL NOT NULL, velx REAL NOT NULL, vely REAL NOT NULL, velz REAL NOT NULL, health INTEGER NOT NULL, buffer_health REAL NOT NULL, buffer_time REAL NOT NULL, incap_count INTEGER NOT NULL, revive_count INTEGER NOT NULL, alive INTEGER NOT NULL, weapon0 TEXT NOT NULL DEFAULT '', weapon1 TEXT NOT NULL DEFAULT '', weapon2 TEXT NOT NULL DEFAULT '', weapon3 TEXT NOT NULL DEFAULT '', weapon4 TEXT NOT NULL DEFAULT '', clip0 INTEGER NOT NULL DEFAULT 0, clip1 INTEGER NOT NULL DEFAULT 0, clip2 INTEGER NOT NULL DEFAULT 0, clip3 INTEGER NOT NULL DEFAULT 0, clip4 INTEGER NOT NULL DEFAULT 0, reserve0 INTEGER NOT NULL DEFAULT 0, upgrade0 INTEGER NOT NULL DEFAULT 0, upgraded_loaded0 INTEGER NOT NULL DEFAULT 0, game_stats TEXT NOT NULL DEFAULT '', cache_only INTEGER NOT NULL DEFAULT 0,captured_at INTEGER NOT NULL DEFAULT 0,state_map TEXT NOT NULL DEFAULT '',incapacitated INTEGER NOT NULL DEFAULT 0,weapon1_script TEXT NOT NULL DEFAULT '',weapon1_dual INTEGER NOT NULL DEFAULT 0,hanging INTEGER NOT NULL DEFAULT 0,pre_incap_health INTEGER NOT NULL DEFAULT 0,pre_incap_buffer INTEGER NOT NULL DEFAULT 0,pinned_class INTEGER NOT NULL DEFAULT 0,charger_pummel INTEGER NOT NULL DEFAULT 0,pin_x REAL NOT NULL DEFAULT 0,pin_y REAL NOT NULL DEFAULT 0,pin_z REAL NOT NULL DEFAULT 0,boomed_remaining REAL NOT NULL DEFAULT 0,third_strike INTEGER NOT NULL DEFAULT 0,going_to_die INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (match_id, seq, steamid), FOREIGN KEY (match_id, seq) REFERENCES checkpoints(match_id, seq) ON DELETE CASCADE);",
 		"CREATE TABLE IF NOT EXISTS ai_states (match_id INTEGER NOT NULL,seq INTEGER NOT NULL,character INTEGER NOT NULL,bot_ordinal INTEGER NOT NULL,name TEXT NOT NULL,x REAL NOT NULL,y REAL NOT NULL,z REAL NOT NULL,pitch REAL NOT NULL,yaw REAL NOT NULL,velx REAL NOT NULL,vely REAL NOT NULL,velz REAL NOT NULL,health INTEGER NOT NULL,buffer_health REAL NOT NULL,buffer_time REAL NOT NULL,incap_count INTEGER NOT NULL,alive INTEGER NOT NULL,incapacitated INTEGER NOT NULL,weapon0 TEXT NOT NULL DEFAULT '',weapon1 TEXT NOT NULL DEFAULT '',weapon2 TEXT NOT NULL DEFAULT '',weapon3 TEXT NOT NULL DEFAULT '',weapon4 TEXT NOT NULL DEFAULT '',clip0 INTEGER NOT NULL DEFAULT 0,clip1 INTEGER NOT NULL DEFAULT 0,clip2 INTEGER NOT NULL DEFAULT 0,clip3 INTEGER NOT NULL DEFAULT 0,clip4 INTEGER NOT NULL DEFAULT 0,reserve0 INTEGER NOT NULL DEFAULT 0,upgrade0 INTEGER NOT NULL DEFAULT 0,upgraded_loaded0 INTEGER NOT NULL DEFAULT 0,captured_at INTEGER NOT NULL,weapon1_script TEXT NOT NULL DEFAULT '',weapon1_dual INTEGER NOT NULL DEFAULT 0,hanging INTEGER NOT NULL DEFAULT 0,pre_incap_health INTEGER NOT NULL DEFAULT 0,pre_incap_buffer INTEGER NOT NULL DEFAULT 0,boomed_remaining REAL NOT NULL DEFAULT 0,game_stats TEXT NOT NULL DEFAULT '',third_strike INTEGER NOT NULL DEFAULT 0,going_to_die INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(match_id,seq,character,bot_ordinal),FOREIGN KEY(match_id,seq) REFERENCES checkpoints(match_id,seq) ON DELETE CASCADE);",
 		"CREATE TABLE IF NOT EXISTS entities (match_id INTEGER NOT NULL, seq INTEGER NOT NULL, entity_index INTEGER NOT NULL, classname TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, pitch REAL NOT NULL, yaw REAL NOT NULL, velx REAL NOT NULL DEFAULT 0, vely REAL NOT NULL DEFAULT 0, velz REAL NOT NULL DEFAULT 0, remaining REAL NOT NULL DEFAULT 0, extra INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (match_id, seq, entity_index), FOREIGN KEY (match_id, seq) REFERENCES checkpoints(match_id, seq) ON DELETE CASCADE);",
@@ -36,6 +36,25 @@ bool CreateDatabaseSchema()
 
 bool MigrateDatabase()
 {
+	DBResultSet version = SQL_Query(g_Database, "PRAGMA user_version");
+	if (version == null || !version.FetchRow())
+	{
+		delete version;
+		return false;
+	}
+	int previousVersion = version.FetchInt(0);
+	delete version;
+	if (previousVersion > 18)
+	{
+		LogError("数据库版本 %d 高于插件支持的版本 18，已停止加载。", previousVersion);
+		return false;
+	}
+	if (!TableHasColumn("matches", "last_seq") && !SQL_FastQuery(g_Database, "ALTER TABLE matches ADD COLUMN last_seq INTEGER NOT NULL DEFAULT 0"))
+		return false;
+	if (previousVersion < 18 && !SQL_FastQuery(g_Database, "UPDATE matches SET last_seq=MAX(last_seq,COALESCE((SELECT MAX(seq) FROM checkpoints WHERE match_id=matches.id),0))"))
+		return false;
+	if (!TableHasColumn("checkpoints", "mission_wipes") && !SQL_FastQuery(g_Database, "ALTER TABLE checkpoints ADD COLUMN mission_wipes INTEGER NOT NULL DEFAULT -1"))
+		return false;
 	if (!TableHasColumn("entities", "match_id"))
 	{
 		char backupTable[64];
@@ -121,8 +140,6 @@ bool MigrateDatabase()
 		LogError("无法为 ai_states 添加 game_stats 列。");
 		return false;
 	}
-	if (!EnsureWeaponColumns("player_states") || !EnsureWeaponColumns("live_states"))
-		return false;
 	if (!TableHasColumn("live_states", "incap_count") && !SQL_FastQuery(g_Database, "ALTER TABLE live_states ADD COLUMN incap_count INTEGER NOT NULL DEFAULT 0"))
 		return false;
 	if (!TableHasColumn("live_states", "incapacitated") && !SQL_FastQuery(g_Database, "ALTER TABLE live_states ADD COLUMN incapacitated INTEGER NOT NULL DEFAULT 0"))
@@ -133,7 +150,7 @@ bool MigrateDatabase()
 		return false;
 	char statsFlagMigration[512];
 	Format(statsFlagMigration, sizeof(statsFlagMigration), "UPDATE checkpoints SET flags=flags|%d WHERE EXISTS (SELECT 1 FROM checkpoint_statistics WHERE checkpoint_statistics.match_id=checkpoints.match_id AND checkpoint_statistics.seq=checkpoints.seq)", SNAPSHOT_FLAG_STATS_COMPLETE);
-	if (!SQL_FastQuery(g_Database, statsFlagMigration))
+	if (previousVersion < 16 && !SQL_FastQuery(g_Database, statsFlagMigration))
 		return false;
 	if (!TableHasColumn("player_states", "cache_only") && !SQL_FastQuery(g_Database, "ALTER TABLE player_states ADD COLUMN cache_only INTEGER NOT NULL DEFAULT 0"))
 		return false;
@@ -155,9 +172,9 @@ bool MigrateDatabase()
 		return false;
 	char manualTierMigration[256];
 	Format(manualTierMigration, sizeof(manualTierMigration), "UPDATE checkpoints SET archive_tier=3 WHERE archive_tier=0 AND (flags & %d)<>0 AND (flags & %d)=0", SNAPSHOT_FLAG_ADMIN, SNAPSHOT_FLAG_SAFE_ROOM);
-	if (!SQL_FastQuery(g_Database, manualTierMigration))
+	if (previousVersion < 16 && !SQL_FastQuery(g_Database, manualTierMigration))
 		return false;
-	return SQL_FastQuery(g_Database, "PRAGMA user_version=16;");
+	return SQL_FastQuery(g_Database, "PRAGMA user_version=18;");
 }
 
 bool EnsureRestoreStateColumns(const char[] table, bool playerTable)
@@ -321,6 +338,7 @@ void ResumeOrCreateMatch()
 		if (StrEqual(existingMap, g_CurrentMap, false) || naturalTransition)
 		{
 			g_CurrentMatchId = existingId;
+			LoadMissionDurationOverride();
 
 			char update[512];
 			Format(update, sizeof(update), "UPDATE matches SET map='%s', chapter=%d, natural_transition=0 WHERE id=%d", escapedMap, GetCurrentChapterSafe(), g_CurrentMatchId);
@@ -397,6 +415,7 @@ void CloseActiveMatch()
 	Format(query, sizeof(query), "UPDATE matches SET active=0, natural_transition=0 WHERE id=%d", g_CurrentMatchId);
 	SQL_FastQuery(g_Database, query);
 	g_CurrentMatchId = 0;
+	ClearMissionDurationOverride();
 }
 
 public void Event_EnteredCheckpoint(Event event, const char[] name, bool dontBroadcast)
@@ -430,6 +449,7 @@ public void Event_MapTransition(Event event, const char[] name, bool dontBroadca
 	}
 	if (captured > 0)
 		DebugMessage("自然切章前已更新 %d 名真人的个人内存快照。", captured);
+	SealCampaignRound();
 	g_CarryReconnectCache = true;
 	g_NaturalTransition = true;
 	g_SuppressReconnectRestore = true;

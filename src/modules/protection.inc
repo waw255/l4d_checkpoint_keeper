@@ -33,6 +33,8 @@ void StartRestoreProtection()
 		g_ProtectionCenter[axis] /= float(survivorCount);
 
 	g_ProtectionActive = true;
+	PauseTemporaryHealthDecay();
+	SetMissionClockPaused(true);
 	SetSurvivorDamageProtection(true);
 	FreezeHostiles(true);
 	if (g_ProtectionMode == ProtectionLock)
@@ -44,7 +46,6 @@ void StartRestoreProtection()
 		for (int client = 1; client <= MaxClients; client++)
 			if (IsHumanClient(client))
 				g_ProtectionClientEndTime[client] = g_ProtectionEndTime;
-		StopSurvivorMovement();
 		PrintToChatAll("\x04[存档]\x01恢复保护已启用，幸存者移动已锁定 %d 秒。", g_CvarProtectionSeconds.IntValue);
 	}
 	else
@@ -73,12 +74,12 @@ public Action Timer_RestoreProtection(Handle timer)
 	if (!g_ProtectionActive)
 		return Plugin_Stop;
 
+	PauseTemporaryHealthDecay();
 	FreezeHostiles(true);
 	SetSurvivorDamageProtection(true);
 	if (g_ProtectionMode == ProtectionLock)
 	{
 		FreezeSurvivorBots(true);
-		PauseTemporaryHealthDecay();
 		for (int client = 1; client <= MaxClients; client++)
 		{
 			if (!IsHumanClient(client) || g_ProtectionClientEndTime[client] > 0)
@@ -179,8 +180,13 @@ void PauseTemporaryHealthDecay()
 {
 	for (int client = 1; client <= MaxClients; client++)
 	{
-		if (!IsHumanClient(client) || !IsPlayerAlive(client) || !HasEntProp(client, Prop_Send, "m_healthBufferTime"))
+		if (!IsClientInGame(client) || GetClientTeam(client) != 2 || !IsPlayerAlive(client) || !HasEntProp(client, Prop_Send, "m_healthBufferTime"))
 			continue;
+		if (!g_ProtectionBufferPaused[client])
+		{
+			SetEntPropFloat(client, Prop_Send, "m_healthBuffer", GetRemainingBufferHealth(client));
+			g_ProtectionBufferPaused[client] = true;
+		}
 		SetEntPropFloat(client, Prop_Send, "m_healthBufferTime", GetGameTime());
 	}
 }
@@ -275,7 +281,8 @@ void SetEntityFrozen(int entity, bool freeze)
 			g_EntityFreezeYielded[entity] = true;
 			return;
 		}
-		SetEntityMoveType(entity, MOVETYPE_NONE);
+		if (GetEntityMoveType(entity) != MOVETYPE_NONE)
+			SetEntityMoveType(entity, MOVETYPE_NONE);
 	}
 	else if (g_EntityMoveTypeSaved[entity])
 	{
@@ -370,7 +377,9 @@ void EndRestoreProtection(bool announce)
 {
 	if (!g_ProtectionActive)
 		return;
+	PauseTemporaryHealthDecay();
 	g_ProtectionActive = false;
+	SetMissionClockPaused(false);
 	g_ProtectionLastCountdown = 0;
 	SetDirectorSpawningAllowed(true);
 	FreezeHostiles(false);
@@ -382,6 +391,7 @@ void EndRestoreProtection(bool announce)
 			SetEntityFrozen(client, false);
 		g_ProtectionPlayerWasInside[client] = false;
 		g_ProtectionClientEndTime[client] = 0;
+		g_ProtectionBufferPaused[client] = false;
 		g_SurvivorDamageSaved[client] = false;
 		g_SurvivorDamageYielded[client] = false;
 	}

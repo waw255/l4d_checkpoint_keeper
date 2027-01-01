@@ -12,6 +12,10 @@ void GetSnapshotBlockReason(int departing, char[] reason, int maxlength)
 		strcopy(reason, maxlength, "存档插件已关闭。");
 	else if (!IsSupportedGameMode())
 		strcopy(reason, maxlength, "当前游戏模式不支持保存。");
+	else if (g_NaturalTransition || g_RoundStatsSealed)
+		strcopy(reason, maxlength, "本回合已结束，请等待新回合。");
+	else if (g_StatsRestoreInFlight)
+		strcopy(reason, maxlength, "统计正在恢复，请稍后再试。");
 	else if (g_SnapshotInFlight)
 		strcopy(reason, maxlength, "上一条记录点仍在写入，请稍后再试。");
 	if (reason[0] != '\0')

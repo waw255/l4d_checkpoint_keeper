@@ -122,7 +122,7 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 	DebugMessage("记录点状态已捕获：玩家=%d，感染者及投掷效果实体=%d，共享补给=%d，地图机关=%d。", g_SavedPlayerCount, g_SavedEntityCount, g_SavedSharedSupplyCount, g_SavedWorldEntityCount);
 
 	char query[2048];
-	Format(query, sizeof(query), "SELECT COALESCE(MAX(seq),0)+1 FROM checkpoints WHERE match_id=%d", g_CurrentMatchId);
+	Format(query, sizeof(query), "SELECT last_seq+1 FROM matches WHERE id=%d", g_CurrentMatchId);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null || !result.FetchRow())
 	{
@@ -156,7 +156,11 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 	if (g_CvarSpecialZombieLimit.IntValue > 0)
 		checkpointFlags |= SNAPSHOT_FLAG_SPECIAL_CAPTURED;
 	int missionDuration = GetMissionDurationForSnapshot();
-	Format(query, sizeof(query), "INSERT INTO checkpoints(match_id,seq,created_at,map,chapter,flags,player_count,route_percent,archive_tier,special,mission_duration) VALUES(%d,%d,%d,'%s',%d,%d,%d,%d,%d,%d,%d)", g_CurrentMatchId, sequence, GetTime(), escapedMap, GetCurrentChapterSafe(), checkpointFlags, g_SavedPlayerCount, percent, archiveTier, special ? 1 : 0, missionDuration);
+	Format(query, sizeof(query), "INSERT INTO checkpoints(match_id,seq,created_at,map,chapter,flags,player_count,route_percent,archive_tier,special,mission_duration,mission_wipes) VALUES(%d,%d,%d,'%s',%d,%d,%d,%d,%d,%d,%d,%d)", g_CurrentMatchId, sequence, GetTime(), escapedMap, GetCurrentChapterSafe(), checkpointFlags, g_SavedPlayerCount, percent, archiveTier, special ? 1 : 0, missionDuration, GetMissionWipesForSnapshot());
+	transaction.AddQuery(query);
+	// The layered archive may discard the point that completed a group.
+	// Keep sequence allocation monotone even after compression or deletion.
+	Format(query, sizeof(query), "UPDATE matches SET last_seq=%d WHERE id=%d", sequence, g_CurrentMatchId);
 	transaction.AddQuery(query);
 
 	AddCheckpointPlayers(transaction, sequence);
@@ -186,6 +190,20 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 }
 
 
+float GetRemainingBufferHealth(int client)
+{
+	float buffer = GetEntPropFloat(client, Prop_Send, "m_healthBuffer");
+	if (g_ProtectionActive && g_ProtectionBufferPaused[client])
+		return buffer;
+	if (buffer <= 0.0)
+		return 0.0;
+	// Match CTerrorPlayer::GetHealthBuffer at capture time only.
+	float elapsed = GetGameTime() - GetEntPropFloat(client, Prop_Send, "m_healthBufferTime");
+	float rate = g_CvarTempHealthDecay != null ? g_CvarTempHealthDecay.FloatValue : 0.27;
+	buffer -= elapsed * rate;
+	return buffer > 0.0 ? buffer : 0.0;
+}
+
 void CaptureBotStates()
 {
 	g_SavedBotCount = 0;
@@ -204,8 +222,8 @@ void CaptureBotStates()
 		GetClientAbsAngles(bot, snapshot.angles);
 		GetEntPropVector(bot, Prop_Data, "m_vecVelocity", snapshot.velocity);
 		snapshot.health = GetClientHealth(bot);
-		snapshot.bufferHealth = GetEntPropFloat(bot, Prop_Send, "m_healthBuffer");
-		snapshot.bufferTime = GetEntPropFloat(bot, Prop_Send, "m_healthBufferTime");
+		snapshot.bufferHealth = GetRemainingBufferHealth(bot);
+		snapshot.bufferTime = GetGameTime();
 		snapshot.incapCount = GetEntProp(bot, Prop_Send, "m_currentReviveCount");
 		snapshot.alive = IsPlayerAlive(bot) ? 1 : 0;
 		snapshot.incapacitated = GetEntProp(bot, Prop_Send, "m_isIncapacitated") != 0;
@@ -288,8 +306,8 @@ bool CapturePlayerState(int client, int playerIndex)
 	GetClientAbsAngles(client, snapshot.angles);
 	GetEntPropVector(client, Prop_Data, "m_vecVelocity", snapshot.velocity);
 	snapshot.health = GetClientHealth(client);
-	snapshot.bufferHealth = GetEntPropFloat(client, Prop_Send, "m_healthBuffer");
-	snapshot.bufferTime = GetEntPropFloat(client, Prop_Send, "m_healthBufferTime");
+	snapshot.bufferHealth = GetRemainingBufferHealth(client);
+	snapshot.bufferTime = GetGameTime();
 	snapshot.incapCount = GetEntProp(client, Prop_Send, "m_currentReviveCount");
 	snapshot.alive = IsPlayerAlive(client) ? 1 : 0;
 	snapshot.incapacitated = GetEntProp(client, Prop_Send, "m_isIncapacitated") != 0;

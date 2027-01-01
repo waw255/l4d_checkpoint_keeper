@@ -145,7 +145,7 @@ void StartRestoreVote(int initiator, int matchId, const char[] map, int sequence
 	}
 	g_VoteMatchId = matchId;
 	g_VoteSequence = sequence;
-	g_VoteInitiator = initiator;
+	g_VoteInitiator = GetClientUserId(initiator);
 	strcopy(g_VoteMap, sizeof(g_VoteMap), map);
 	g_RestoreVoteInProgress = true;
 	g_ActiveVoteAction = KeeperVoteRestore;
@@ -193,7 +193,7 @@ void StartRestoreVote(int initiator, int matchId, const char[] map, int sequence
 	voteMenu.AddItem("yes", "赞成恢复");
 	voteMenu.AddItem("no", "反对恢复");
 	voteMenu.ExitButton = false;
-	if (!voteMenu.DisplayVoteToAll(g_CvarVoteDuration.IntValue))
+	if (!DisplaySurvivorVote(voteMenu))
 	{
 		delete voteMenu;
 		g_RestoreVoteInProgress = false;
@@ -266,7 +266,7 @@ void StartCheckpointSaveVote(int initiator, bool special)
 	voteMenu.AddItem("yes", "赞成保存");
 	voteMenu.AddItem("no", "反对保存");
 	voteMenu.ExitButton = false;
-	if (!voteMenu.DisplayVoteToAll(g_CvarVoteDuration.IntValue))
+	if (!DisplaySurvivorVote(voteMenu))
 	{
 		delete voteMenu;
 		g_RestoreVoteInProgress = false;
@@ -274,8 +274,20 @@ void StartCheckpointSaveVote(int initiator, bool special)
 	}
 }
 
+bool DisplaySurvivorVote(Menu menu)
+{
+	int clients[MAXPLAYERS];
+	g_EligibleVoters = 0;
+	for (int client = 1; client <= MaxClients; client++)
+		if (IsHumanClient(client))
+			clients[g_EligibleVoters++] = client;
+	return g_EligibleVoters > 0 && menu.DisplayVote(clients, g_EligibleVoters, g_CvarVoteDuration.IntValue);
+}
+
 void CompleteAcceptedVote()
 {
+	if (!g_CvarEnabled.BoolValue || !IsSupportedGameMode() || g_NaturalTransition || g_RestoreIntroPending)
+		return;
 	if (g_ActiveVoteAction == KeeperVoteRescue)
 	{
 		RestartChapterForRescue();
@@ -284,13 +296,18 @@ void CompleteAcceptedVote()
 	if (g_ActiveVoteAction == KeeperVoteSave)
 	{
 		int initiator = GetClientOfUserId(g_VoteSaveInitiator);
+		if (!IsHumanClient(initiator) || (!g_VoteSaveSpecial && !g_CvarPlayerSaveVote.BoolValue))
+		{
+			PrintToChatAll("\x04[存档]\x01发起人已离开或保存投票已关闭，本次保存取消。");
+			return;
+		}
 		int flags = SNAPSHOT_FLAG_ADMIN | (g_VoteSaveSpecial ? SNAPSHOT_FLAG_SPECIAL : 0);
 		PrintToChatAll("\x04[存档]\x01保存记录点投票通过，正在写入数据库。");
 		CreateRecordPoint(flags, 0, initiator);
 		return;
 	}
 	PrintToChatAll("\x04[存档]\x01恢复投票通过。正在准备地图切换。");
-	StartRestore(g_VoteMatchId, g_VoteMap, g_VoteInitiator, g_VoteSequence);
+	StartRestore(g_VoteMatchId, g_VoteMap, GetClientOfUserId(g_VoteInitiator), g_VoteSequence);
 }
 
 void StartRescueVote(int initiator)
@@ -362,7 +379,7 @@ void StartRescueVote(int initiator)
 	voteMenu.AddItem("yes", "赞成救援");
 	voteMenu.AddItem("no", "反对救援");
 	voteMenu.ExitButton = false;
-	if (!voteMenu.DisplayVoteToAll(g_CvarVoteDuration.IntValue))
+	if (!DisplaySurvivorVote(voteMenu))
 	{
 		delete voteMenu;
 		g_RestoreVoteInProgress = false;
@@ -400,7 +417,9 @@ public int Menu_RestoreVote(Menu menu, MenuAction action, int param1, int param2
 		g_RestoreVoteInProgress = false;
 		int eligible = g_EligibleVoters;
 		int threshold = eligible * g_CvarVoteMajority.IntValue / 100;
-		if (param1 == 0 && param2 > threshold)
+		int winningVotes, totalVotes;
+		GetMenuVoteInfo(param2, winningVotes, totalVotes);
+		if (param1 == 0 && totalVotes > 0 && winningVotes > threshold)
 		{
 			CompleteAcceptedVote();
 		}

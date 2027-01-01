@@ -69,12 +69,46 @@ class AIStateTests(unittest.TestCase):
         self.assertIn("TryRestoreCachedPlayer(client, g_CurrentMatchId, steamid)", reconnect)
         self.assertIn("L4D_RespawnPlayer(client)", reconnect)
 
+    def test_ai_buffer_snapshot_preserves_remaining_health(self):
+        capture = (MODULES / "checkpoints.inc").read_text(encoding="utf-8")
+        self.assertIn("GetRemainingBufferHealth(bot)", capture)
+        self.assertIn("buffer -= elapsed * rate", capture)
+        restore = (MODULES / "restore_bots.inc").read_text(encoding="utf-8")
+        self.assertIn('SetEntPropFloat(bot, Prop_Send, "m_healthBuffer", row.FetchFloat(2))', restore)
+        self.assertNotIn("DecayBufferHealth", restore)
+        for module in ("restore.inc", "reconnect.inc"):
+            source = (MODULES / module).read_text(encoding="utf-8")
+            self.assertIn('SetEntPropFloat(client, Prop_Send, "m_healthBufferTime", GetGameTime())', source)
+
     def test_currently_dead_ai_are_skipped(self):
         source = (MODULES / "restore_bots.inc").read_text(encoding="utf-8")
         apply_bots = source.split("void BringSurvivorBotsToTeam", 1)[1].split(
             "void RestoreSavedBotStatus", 1)[0]
         self.assertIn("|| !IsPlayerAlive(bot)", apply_bots)
         self.assertIn("ForcePlayerSuicide(bot)", source)
+
+    def test_campaign_init_waits_for_chapter_native(self):
+        source = (MODULES / "campaign_totals.inc").read_text(encoding="utf-8")
+        reset = source.split("void ResetCampaignTotals()", 1)[1].split(
+            "\nvoid InitCampaignTotals()", 1)[0]
+        self.assertNotIn("GetCurrentChapterSafe()", reset)
+        lifecycle = (MODULES / "lifecycle.inc").read_text(encoding="utf-8")
+        config_callback = lifecycle.split("public void OnConfigsExecuted()", 1)[1].split(
+            "\npublic void OnGameFrame()", 1)[0]
+        self.assertIn("GetCurrentChapterSafe()", config_callback)
+
+    def test_rescue_restart_preserves_campaign_statistics(self):
+        lifecycle = (MODULES / "lifecycle.inc").read_text(encoding="utf-8")
+        self.assertIn("bool preserveCampaignTotals = g_RescuePending && StrEqual(g_RescueMap, g_CurrentMap, false)", lifecycle)
+        self.assertIn("if (!carryReconnectCache && !preserveCampaignTotals)", lifecycle)
+        rescue = (MODULES / "rescue.inc").read_text(encoding="utf-8")
+        accepted_restart = rescue.split("if (!L4D_RestartScenarioFromVote(g_CurrentMap))", 1)[1]
+        self.assertIn("SealCampaignRound();", accepted_restart.split("CreateTimer(60.0", 1)[0])
+        campaign = (MODULES / "campaign_totals.inc").read_text(encoding="utf-8")
+        self.assertIn("int spawns[MAX_GAME_STAT_ARRAY_LENGTH];", campaign)
+        self.assertIn('WriteCounterArray(client, "m_classSpawnCount", totals.spawns);', campaign)
+        stats = (MODULES / "game_stats.inc").read_text(encoding="utf-8")
+        self.assertIn("if (array == 4 && carried)", stats)
 
 
 if __name__ == "__main__":

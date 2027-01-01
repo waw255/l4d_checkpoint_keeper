@@ -39,6 +39,8 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 	int victim = GetClientOfUserId(event.GetInt("userid"));
 	if (victim > 0 && victim <= MaxClients && g_ReconnectRestoreDamage[victim])
 		return;
+	if (victim > 0 && IsClientInGame(victim) && GetClientTeam(victim) == 3)
+		TrackCampaignHit(event, attacker);
 	int damage = event.GetInt("dmg_health");
 	if (damage <= 0)
 		return;
@@ -67,7 +69,15 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 
 public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
 {
-	RecordStatistic(GetClientOfUserId(event.GetInt("userid")), StatShots, 1);
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (TrackSurvivorShot(client))
+	{
+		char weapon[48];
+		event.GetString("weapon", weapon, sizeof(weapon));
+		if (!StrEqual(weapon, "molotov") && !StrEqual(weapon, "pipe_bomb") && !StrEqual(weapon, "vomitjar"))
+			g_ShotCounts[client][0]++;
+	}
+	RecordStatistic(client, StatShots, 1);
 }
 
 public void Event_HealSuccess(Event event, const char[] name, bool dontBroadcast)

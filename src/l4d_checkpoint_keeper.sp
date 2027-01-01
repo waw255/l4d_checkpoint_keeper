@@ -21,6 +21,7 @@ public Plugin myinfo =
 #include "modules/lifecycle.inc"
 #include "modules/debug.inc"
 #include "modules/game_stats.inc"
+#include "modules/mission_clock.inc"
 #include "modules/database.inc"
 #include "modules/statistics.inc"
 #include "modules/archive.inc"

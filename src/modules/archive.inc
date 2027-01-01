@@ -43,13 +43,14 @@ void AddArchiveQueries(Transaction transaction, int matchId, bool special)
 		switch (g_CvarArchiveStrategy.IntValue)
 		{
 			case 1: AddSampleQueries(transaction, matchId, capacity, groupSize);
-			case 2: AddFifoQueries(transaction, matchId, capacity);
+			case 2: {} // The common capacity check below is FIFO.
 			default: AddLayeredQueries(transaction, matchId, capacity, groupSize);
 		}
-		Format(query, sizeof(query), "DELETE FROM checkpoints WHERE match_id=%d AND special=0 AND seq IN (SELECT seq FROM checkpoints WHERE match_id=%d AND special=0 ORDER BY seq ASC LIMIT -1 OFFSET %s)", matchId, matchId, capacity);
-		transaction.AddQuery(query);
+		AddFifoQueries(transaction, matchId, capacity);
 	}
+	if (!special)
+		return;
 	ReadCapacity(g_CvarSpecialPointLimit, specialLimit, sizeof(specialLimit));
-	Format(query, sizeof(query), "DELETE FROM checkpoints WHERE match_id=%d AND special=1 AND seq IN (SELECT seq FROM checkpoints WHERE match_id=%d AND special=1 ORDER BY seq ASC LIMIT -1 OFFSET %s)", matchId, matchId, specialLimit);
+	Format(query, sizeof(query), "DELETE FROM checkpoints WHERE match_id=%d AND special=1 AND seq IN (SELECT seq FROM checkpoints WHERE match_id=%d AND special=1 ORDER BY seq DESC LIMIT -1 OFFSET %s)", matchId, matchId, specialLimit);
 	transaction.AddQuery(query);
 }
