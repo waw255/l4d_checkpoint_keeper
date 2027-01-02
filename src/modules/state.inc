@@ -1,4 +1,4 @@
-#define PLUGIN_VERSION "0.6.25"
+#define PLUGIN_VERSION "0.6.26"
 #define DATABASE_NAME "l4d_checkpoint_keeper"
 #define MAX_SHARED_SUPPLIES 128
 #define MAX_TRACKED_ENTITIES 2048
@@ -349,7 +349,6 @@ ConVar g_CvarArchiveLimit;
 ConVar g_CvarCombatStats;
 ConVar g_CvarDamageStats;
 ConVar g_CvarMedicalStats;
-ConVar g_CvarMatchInfoTemplate;
 ConVar g_CvarProtectionMode;
 ConVar g_CvarProtectionSeconds;
 ConVar g_CvarRestoreNativePause;

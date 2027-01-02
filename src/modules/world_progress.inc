@@ -14,12 +14,12 @@ public Action Command_WorldPreview(int client, int args)
 {
 	if (!g_CvarEnabled.BoolValue || !g_CvarSaveWorldProgress.BoolValue || g_CvarWorldProgressLimit.IntValue <= 0)
 	{
-		ReplyToCommand(client, "[存档] 机关记录未启用，请检查插件开关、lck_save_world_progress 和 lck_world_progress_limit。");
+		SendKeeperMessage(client, true, "command.world.disabled", "{prefix}机关记录未启用，请检查插件开关、lck_save_world_progress 和 lck_world_progress_limit。");
 		return Plugin_Handled;
 	}
 	if (g_SnapshotInFlight || g_RestoreInProgress)
 	{
-		ReplyToCommand(client, "[存档] 正在保存或恢复，请稍后查看。");
+		SendKeeperMessage(client, true, "command.world.busy", "{prefix}正在保存或恢复，请稍后查看。");
 		return Plugin_Handled;
 	}
 	CaptureWorldProgress();
@@ -31,16 +31,16 @@ public Action Command_WorldPreview(int client, int args)
 		if (row.propertyMask & WORLD_REMOVED)
 			removed++;
 	}
-	ReplyToCommand(client, "[存档] %s 机关预览：可保存 %d 项，含已消耗 %d 项，上限 %d，恢复开关 %d。", g_CurrentMap, g_SavedWorldEntityCount, removed, g_CvarWorldProgressLimit.IntValue, g_CvarRestoreWorldProgress.IntValue);
+	SendKeeperMessage(client, true, "command.world.preview", "{prefix}{map:%s} 机关预览：可保存 {available_count:%d} 项，含已消耗 {consumed_count:%d} 项，上限 {limit:%d}，恢复开关 {restore_enabled:%d}。", g_CurrentMap, g_SavedWorldEntityCount, removed, g_CvarWorldProgressLimit.IntValue, g_CvarRestoreWorldProgress.IntValue);
 	return Plugin_Handled;
 }
 
 bool TracksRemoval(MechanismKind kind, const char[] classname)
 {
 	return kind == MechanismButton || kind == MechanismBarrier || kind == MechanismBreakable
-		|| kind == MechanismNav || kind == MechanismBrushDoor || kind == MechanismPropDoor
+		|| kind == MechanismNav
 		// Named dynamic models are registered by IndexWorldMechanisms and may
-		// represent doors or obstacles that map I/O removes with Kill.
+		// represent obstacles that map I/O removes with Kill.
 		|| kind == MechanismModel
 		|| StrEqual(classname, "trigger_once") || StrEqual(classname, "logic_relay")
 		|| StrEqual(classname, "weapon_scavenge_item_spawn");
@@ -239,8 +239,6 @@ int MechanismPriority(int entity, MechanismKind kind, SavedWorldEntity initial, 
 	}
 	if (kind == MechanismButton || kind == MechanismLinear || kind == MechanismBranch || kind == MechanismCounter)
 		return 1;
-	if (kind == MechanismBrushDoor || kind == MechanismPropDoor)
-		return 2;
 	char name[128];
 	GetMechanismName(entity, name, sizeof(name));
 	if (name[0] != '\0' && kind == MechanismBarrier)
@@ -477,7 +475,7 @@ void RestoreWorldProgress(int matchId, int sequence)
 	delete result;
 	DebugMessage("记录点 #%d 机关匹配 %d 项，缺失或冲突 %d 项，旧格式跳过 %d 项。", sequence, processed, missing, legacy);
 	if (processed == 0 && missing == 0)
-		PrintToChatAll("\x04[存档]\x01该记录点没有新版机关数据，保留当前地图机关状态。");
+		SendKeeperMessage(0, false, "chat.world.no_data", "{prefix}该记录点没有新版机关数据，保留当前地图机关状态。");
 }
 
 void ReplaySavedFinaleProgress()

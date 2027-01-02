@@ -4,8 +4,6 @@ enum MechanismKind
 {
 	MechanismNone,
 	MechanismButton,
-	MechanismBrushDoor,
-	MechanismPropDoor,
 	MechanismElevator,
 	MechanismLinear,
 	MechanismBranch,
@@ -20,8 +18,7 @@ enum MechanismKind
 static const char g_MechanismClasses[][] =
 {
 	"func_button", "func_rot_button", "func_button_timed",
-	"func_elevator", "func_movelinear", "func_door", "func_door_rotating",
-	"prop_door_rotating", "prop_door_rotating_checkpoint",
+	"func_elevator", "func_movelinear",
 	"logic_branch", "math_counter", "logic_relay", "logic_timer",
 	"trigger_once", "trigger_multiple", "trigger_finale", "trigger_hurt", "trigger_push",
 	"point_prop_use_target", "weapon_scavenge_item_spawn",
@@ -33,10 +30,6 @@ MechanismKind GetMechanismKind(const char[] classname)
 {
 	if (StrEqual(classname, "func_button") || StrEqual(classname, "func_rot_button") || StrEqual(classname, "func_button_timed"))
 		return MechanismButton;
-	if (StrEqual(classname, "func_door") || StrEqual(classname, "func_door_rotating"))
-		return MechanismBrushDoor;
-	if (StrEqual(classname, "prop_door_rotating") || StrEqual(classname, "prop_door_rotating_checkpoint"))
-		return MechanismPropDoor;
 	if (StrEqual(classname, "func_elevator"))
 		return MechanismElevator;
 	if (StrEqual(classname, "func_movelinear"))

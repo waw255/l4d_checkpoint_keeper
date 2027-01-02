@@ -208,7 +208,7 @@ class AIStateTests(unittest.TestCase):
         mechanisms = (MODULES / "world_mechanisms.inc").read_text(encoding="utf-8")
         self.assertNotIn("QueueMechanismOutput", mechanisms)
         self.assertNotIn('AcceptEntityInput(entity, "Press"', progress)
-        self.assertIn("RestoreLinkedAreaPortals(entity, target == WORLD_AT_TOP)", mechanisms)
+        self.assertNotIn("RestoreLinkedAreaPortals", mechanisms)
 
     def test_occupied_lift_relays_are_excluded_before_any_replay(self):
         progress = (MODULES / "world_progress.inc").read_text(encoding="utf-8")
@@ -296,9 +296,22 @@ class AIStateTests(unittest.TestCase):
         counter_restore = restore_code.split("if (kind == MechanismCounter", 1)[1].split("if (kind == MechanismBreakable", 1)[0]
         self.assertIn('AcceptEntityInput(entity, "SetValueNoFire")', counter_restore)
         self.assertNotIn('AcceptEntityInput(entity, "SetValue")', counter_restore)
-        door_state = mechanisms.split("void RestoreDoorState(", 1)[1].split("void RestoreLinkedAreaPortals", 1)[0]
-        self.assertNotIn('AcceptEntityInput(entity, "Open")', door_state)
-        self.assertNotIn('AcceptEntityInput(entity, "Close")', door_state)
+    def test_world_door_state_is_not_tracked_or_restored(self):
+        registry = (MODULES / "world_registry.inc").read_text(encoding="utf-8")
+        for classname in ("func_door", "func_door_rotating", "prop_door_rotating", "prop_door_rotating_checkpoint"):
+            self.assertNotIn(classname, registry)
+        self.assertNotIn("MechanismBrushDoor", registry)
+        self.assertNotIn("MechanismPropDoor", registry)
+        mechanisms = (MODULES / "world_mechanisms.inc").read_text(encoding="utf-8")
+        self.assertNotIn("RestoreDoorState", mechanisms)
+        self.assertNotIn("m_eDoorState", mechanisms)
+        self.assertNotIn("RestoreLinkedAreaPortals", mechanisms)
+        restore = (MODULES / "restore.inc").read_text(encoding="utf-8")
+        self.assertNotIn("Timer_RestoreDoorSettle", restore)
+        self.assertNotIn("AnyRestoreDoorMoving", restore)
+        lifecycle = (MODULES / "lifecycle.inc").read_text(encoding="utf-8")
+        self.assertNotIn('HookEntityOutput("func_door"', lifecycle)
+        self.assertNotIn('HookEntityOutput("prop_door_rotating"', lifecycle)
 
     def test_mechanism_restore_has_no_map_or_named_assembly_special_case(self):
         for path in MODULES.glob("world_*.inc"):

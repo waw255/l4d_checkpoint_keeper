@@ -34,7 +34,6 @@ void CreateConVars()
 	g_CvarCombatStats = CreateConVar("lck_stats_combat", "1", "保存击杀、爆头、射击和命中事件统计。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarDamageStats = CreateConVar("lck_stats_damage", "1", "保存输出伤害、受伤和受伤来源分类。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_CvarMedicalStats = CreateConVar("lck_stats_medical", "1", "保存治疗、药物、复活和倒地统计。", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_CvarMatchInfoTemplate = CreateConVar("lck_match_info_template", "{map} | {date} | {player_count} 人 | {players}", "确认记录点后发送的对局信息模板。占位符：{map} {campaign} {chapter} {date} {time} {player_count} {players} {match_id}。", FCVAR_NOTIFY);
 	g_CvarProtectionMode = CreateConVar("lck_restore_protection", "lock", "恢复保护方式：lock、safezone 或 none。", FCVAR_NOTIFY);
 	g_CvarProtectionSeconds = CreateConVar("lck_protection_seconds", "10", "lock 模式恢复后锁定移动的秒数。", FCVAR_NOTIFY, true, 1.0, true, 120.0);
 	g_CvarRestoreNativePause = CreateConVar("lck_restore_native_pause", "0", "lock 模式是否使用游戏原生暂停。0=关闭，1=启用。关闭时 Spitter 酸液内部计时仍按游戏时间运行。", FCVAR_NOTIFY, true, 0.0, true, 1.0);

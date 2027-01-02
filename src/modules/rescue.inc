@@ -11,11 +11,11 @@ void RestartChapterForRescue()
 	g_RescueMatchId = g_CurrentMatchId;
 	strcopy(g_RescueMap, sizeof(g_RescueMap), g_CurrentMap);
 	g_RescuePending = true;
-	PrintToChatAll("\x04[存档]\x01救援投票通过，正在重开当前章节。");
+	SendKeeperMessage(0, false, "chat.rescue.vote_passed", "{prefix}救援投票通过，正在重开当前章节。");
 	if (!L4D_RestartScenarioFromVote(g_CurrentMap))
 	{
 		g_RescuePending = false;
-		PrintToChatAll("\x04[存档]\x01游戏未接受重开请求。");
+		SendKeeperMessage(0, false, "chat.rescue.restart_rejected", "{prefix}游戏未接受重开请求。");
 		return;
 	}
 	// A rescue reloads this chapter. Seal the live counters before OnMapStart
@@ -70,6 +70,6 @@ public void Event_KeeperRoundStart(Event event, const char[] name, bool dontBroa
 	Format(query, sizeof(query), "SELECT restarts FROM rescue_statistics WHERE match_id=%d", g_RescueMatchId);
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result != null && result.FetchRow())
-		PrintToChatAll("\x04[存档]\x01本章已重开，本局已救援重启 %d 次。", result.FetchInt(0));
+		SendKeeperMessage(0, false, "chat.rescue.restarted", "{prefix}本章已重开，本局已救援重启 {count:%d} 次。", result.FetchInt(0));
 	delete result;
 }

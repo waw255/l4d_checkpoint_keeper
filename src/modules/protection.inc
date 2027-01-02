@@ -50,7 +50,7 @@ void StartRestoreProtection()
 		for (int client = 1; client <= MaxClients; client++)
 			if (IsHumanClient(client))
 				g_ProtectionClientEndTime[client] = g_ProtectionEndTime;
-		PrintToChatAll("\x04[存档]\x01恢复保护已启用，幸存者移动已锁定 %d 秒。", g_CvarProtectionSeconds.IntValue);
+		SendKeeperMessage(0, false, "chat.protection.lock_started", "{prefix}恢复保护已启用，幸存者移动已锁定 {seconds:%d} 秒。", g_CvarProtectionSeconds.IntValue);
 	}
 	else
 	{
@@ -67,7 +67,7 @@ void StartRestoreProtection()
 			GetClientAbsOrigin(client, origin);
 			g_ProtectionPlayerWasInside[client] = IsInsideSafeZone(origin);
 		}
-		PrintToChatAll("\x04[存档]\x01集结区内只能移动，首位真人幸存者离开后全队解除限制，最长 %d 秒。", g_CvarSafeZoneTimeout.IntValue);
+		SendKeeperMessage(0, false, "chat.protection.safezone_started", "{prefix}集结区内只能移动，首位真人幸存者离开后全队解除限制，最长 {seconds:%d} 秒。", g_CvarSafeZoneTimeout.IntValue);
 		CreateTimer(1.0, Timer_DrawSafeZone, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	}
 	SetDirectorSpawningAllowed(false);
@@ -113,7 +113,7 @@ public Action Timer_RestoreProtection(Handle timer)
 	int leavingClient = FindHumanLeavingSafeZone();
 	if (leavingClient > 0)
 	{
-		PrintToChatAll("\x04[存档]\x01%N 已离开集结区，恢复点保护解除。", leavingClient);
+		SendKeeperMessage(0, false, "chat.protection.left", "{prefix}{player:%N} 已离开集结区，恢复点保护解除。", leavingClient);
 		EndRestoreProtection(true);
 		return Plugin_Stop;
 	}
@@ -165,7 +165,7 @@ void AnnounceProtectionCountdown()
 	if (remaining <= 0 || remaining >= g_ProtectionLastCountdown)
 		return;
 	g_ProtectionLastCountdown = remaining;
-	PrintToChatAll("\x04[存档]\x01恢复保护倒计时：%d 秒。", remaining);
+	SendKeeperMessage(0, false, "chat.protection.countdown", "{prefix}恢复保护倒计时：{seconds:%d} 秒。", remaining);
 	if (remaining <= 5 || remaining % 5 == 0)
 		EmitSoundToAll("buttons/blip1.wav");
 }
@@ -664,7 +664,7 @@ void EndRestoreProtection(bool announce)
 	}
 	if (announce)
 	{
-		PrintToChatAll("\x04[存档]\x01恢复保护已结束，游戏操作已恢复。\x01");
+		SendKeeperMessage(0, false, "chat.protection.ended", "{prefix}恢复保护已结束，游戏操作已恢复。");
 		EmitSoundToAll("ui/gift_pickup.wav");
 	}
 	SetRestoreGamePaused(false);

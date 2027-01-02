@@ -27,7 +27,7 @@ int GetPlayerRoutePercent(int client, float total)
 void FormatRoutePercent(int percent, char[] output, int maxlength)
 {
 	if (percent < 0 || percent > 100)
-		strcopy(output, maxlength, "路程未知");
+		FormatKeeperMessage(output, maxlength, "menu.route.unknown", "路程未知");
 	else
-		Format(output, maxlength, "路程 %d%%", percent);
+		FormatKeeperMessage(output, maxlength, "menu.route.percent", "路程 {percent:%d}%", percent);
 }

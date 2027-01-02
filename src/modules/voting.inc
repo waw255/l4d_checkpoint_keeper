@@ -17,22 +17,22 @@ public Action Command_OpenAdminMenu(int client, int args)
 void ShowManagementMenu(int client, bool admin)
 {
 	Menu menu = new Menu(Menu_Root);
-	menu.SetTitle(admin ? "管理员对局菜单" : "玩家对局菜单");
-	menu.AddItem("restore", "恢复普通记录点");
+	SetKeeperMenuTitle(menu, admin ? "menu.root.admin" : "menu.root.player", admin ? "管理员对局菜单" : "玩家对局菜单");
+	AddKeeperMenuItem(menu, "restore", "menu.root.restore", "恢复普通记录点");
 	if (!g_CvarSpecialAdminOnly.BoolValue || admin)
-		menu.AddItem("special", "恢复特殊记录点");
-	menu.AddItem("rescue", "投票重开本章");
+		AddKeeperMenuItem(menu, "special", "menu.root.special", "恢复特殊记录点");
+	AddKeeperMenuItem(menu, "rescue", "menu.root.rescue", "投票重开本章");
 	if (admin)
 	{
-		menu.AddItem("save", "手动保存记录点");
+		AddKeeperMenuItem(menu, "save", "menu.root.save", "手动保存记录点");
 		if (g_CvarSpecialSaveEnabled.BoolValue)
-			menu.AddItem("special_save", "保存特殊记录点");
-		menu.AddItem("force_group", "直接恢复记录点");
-		menu.AddItem("delete_point_group", "删除记录点");
-		menu.AddItem("delete", "删除整场对局");
+			AddKeeperMenuItem(menu, "special_save", "menu.root.special_save", "保存特殊记录点");
+		AddKeeperMenuItem(menu, "force_group", "menu.root.force", "直接恢复记录点");
+		AddKeeperMenuItem(menu, "delete_point_group", "menu.root.delete_points", "删除记录点");
+		AddKeeperMenuItem(menu, "delete", "menu.root.delete_match", "删除整场对局");
 	}
 	else if (g_CvarPlayerSaveVote.BoolValue)
-		menu.AddItem("save_vote", "投票保存记录点");
+		AddKeeperMenuItem(menu, "save_vote", "menu.root.save_vote", "投票保存记录点");
 	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	g_MenuAdmin[client] = admin;
@@ -121,8 +121,8 @@ public Action Command_Crash(int client, int args)
 	if (!IsHumanClient(client) || !CheckCommandAccess(client, "sm_ck_crash", ADMFLAG_ROOT))
 		return Plugin_Handled;
 
-	ReplyToCommand(client, "[存档] 即将执行 Source 引擎崩溃命令，服务器进程将退出。");
-	PrintToChatAll("\x04[存档]\x01管理员启动了崩溃恢复测试。");
+	SendKeeperMessage(client, true, "command.crash.warning", "[存档] 即将执行 Source 引擎崩溃命令，服务器进程将退出。");
+	SendKeeperMessage(0, false, "command.crash.started", "{prefix}管理员启动了崩溃恢复测试。");
 	CreateTimer(1.0, Timer_ExecuteCrash, _, TIMER_FLAG_NO_MAPCHANGE);
 	return Plugin_Handled;
 }
@@ -140,7 +140,7 @@ void StartRestoreVote(int initiator, int matchId, const char[] map, int sequence
 {
 	if (g_RestoreVoteInProgress || g_RestoreInProgress || g_RescuePending || (!IsNativeVoteMode() && IsVoteInProgress()))
 	{
-		ReplyToCommand(initiator, "[存档] 已经有一场恢复投票正在进行。");
+		SendKeeperMessage(initiator, true, "command.restore.vote_busy", "{prefix}已经有一场恢复投票正在进行。");
 		return;
 	}
 	g_VoteMatchId = matchId;
@@ -154,7 +154,7 @@ void StartRestoreVote(int initiator, int matchId, const char[] map, int sequence
 		if (GetFeatureStatus(FeatureType_Native, "L4D2NativeVote_IsAllowNewVote") != FeatureStatus_Available || !L4D2NativeVote_IsAllowNewVote())
 		{
 			g_RestoreVoteInProgress = false;
-			ReplyToCommand(initiator, "[存档] NativeVotes 当前不可用或有其他投票正在进行，请稍后重试。");
+			SendKeeperMessage(initiator, true, "command.vote.native_busy", "{prefix}NativeVotes 当前不可用或有其他投票正在进行，请稍后重试。");
 			return;
 		}
 		int clients[MAXPLAYERS];
@@ -171,13 +171,16 @@ void StartRestoreVote(int initiator, int matchId, const char[] map, int sequence
 		}
 		L4D2NativeVote vote = L4D2NativeVote(NativeVote_Handler);
 		vote.Initiator = initiator;
-		vote.SetTitle("恢复记录点 #%d？", sequence);
-		vote.SetDisplayText("%s 第 %d 章，地图 %s", campaign, chapter, map);
+		char voteText[256];
+		FormatKeeperMessage(voteText, sizeof(voteText), "vote.restore.native.title", "恢复记录点 #{sequence:%d}？", sequence);
+		vote.SetTitle("%s", voteText);
+		FormatKeeperMessage(voteText, sizeof(voteText), "vote.restore.native.details", "{campaign:%s} 第 {chapter:%d} 章，地图 {map:%s}", campaign, chapter, map);
+		vote.SetDisplayText("%s", voteText);
 		vote.SetInfo("%d", g_VoteMatchId);
 		if (!vote.DisplayVote(clients, count, g_CvarVoteDuration.IntValue))
 		{
 			g_RestoreVoteInProgress = false;
-			ReplyToCommand(initiator, "[存档] NativeVotes 没有接受这次投票，请稍后重试。");
+			SendKeeperMessage(initiator, true, "command.vote.native_failed", "{prefix}NativeVotes 没有接受这次投票，请稍后重试。");
 		}
 		return;
 	}
@@ -189,15 +192,15 @@ void StartRestoreVote(int initiator, int matchId, const char[] map, int sequence
 		return;
 	}
 	Menu voteMenu = new Menu(Menu_RestoreVote);
-	voteMenu.SetTitle("恢复 %s 第 %d 章记录点 #%d？", campaign, chapter, sequence);
-	voteMenu.AddItem("yes", "赞成恢复");
-	voteMenu.AddItem("no", "反对恢复");
+	SetKeeperMenuTitle(voteMenu, "vote.restore.menu.title", "恢复 {campaign:%s} 第 {chapter:%d} 章记录点 #{sequence:%d}？", campaign, chapter, sequence);
+	AddKeeperMenuItem(voteMenu, "yes", "vote.restore.yes", "赞成恢复");
+	AddKeeperMenuItem(voteMenu, "no", "vote.restore.no", "反对恢复");
 	voteMenu.ExitButton = false;
 	if (!DisplaySurvivorVote(voteMenu))
 	{
 		delete voteMenu;
 		g_RestoreVoteInProgress = false;
-		ReplyToCommand(initiator, "[存档] 无法发起菜单投票，请稍后再试。");
+		SendKeeperMessage(initiator, true, "command.vote.menu_failed", "{prefix}无法发起菜单投票，请稍后再试。");
 		return;
 	}
 }
@@ -206,17 +209,17 @@ void StartCheckpointSaveVote(int initiator, bool special)
 {
 	if (!IsHumanClient(initiator) || !g_CvarEnabled.BoolValue || (special && (!g_CvarSpecialSaveEnabled.BoolValue || !CheckCommandAccess(initiator, "sm_ck_save_special", ADMFLAG_GENERIC))))
 	{
-		ReplyToCommand(initiator, "[存档] 当前无法保存%s记录点。", special ? "特殊" : "");
+		SendKeeperMessage(initiator, true, "command.save.unavailable", "{prefix}当前无法保存{type:%s}记录点。", special ? "特殊" : "");
 		return;
 	}
 	if (!special && !g_CvarPlayerSaveVote.BoolValue)
 	{
-		ReplyToCommand(initiator, "[存档] 普通玩家手动保存投票已关闭。");
+		SendKeeperMessage(initiator, true, "command.save_vote.disabled", "{prefix}普通玩家手动保存投票已关闭。");
 		return;
 	}
 	if (g_RestoreVoteInProgress || g_RestoreInProgress || g_RescuePending || (!IsNativeVoteMode() && IsVoteInProgress()))
 	{
-		ReplyToCommand(initiator, "[存档] 已经有一场投票或恢复正在进行。");
+		SendKeeperMessage(initiator, true, "command.vote.busy", "{prefix}已经有一场投票或恢复正在进行。");
 		return;
 	}
 	g_RestoreVoteInProgress = true;
@@ -228,7 +231,7 @@ void StartCheckpointSaveVote(int initiator, bool special)
 		if (GetFeatureStatus(FeatureType_Native, "L4D2NativeVote_IsAllowNewVote") != FeatureStatus_Available || !L4D2NativeVote_IsAllowNewVote())
 		{
 			g_RestoreVoteInProgress = false;
-			ReplyToCommand(initiator, "[存档] NativeVotes 当前不可用或有其他投票正在进行，请稍后重试。");
+			SendKeeperMessage(initiator, true, "command.vote.native_busy", "{prefix}NativeVotes 当前不可用或有其他投票正在进行，请稍后重试。");
 			return;
 		}
 		int clients[MAXPLAYERS];
@@ -245,13 +248,16 @@ void StartCheckpointSaveVote(int initiator, bool special)
 		}
 		L4D2NativeVote vote = L4D2NativeVote(NativeVote_Handler);
 		vote.Initiator = initiator;
-		vote.SetTitle(special ? "保存特殊记录点？" : "保存手动记录点？");
-		vote.SetDisplayText("通过后将保存当前章节和在场玩家状态。");
+		char voteText[256];
+		FormatKeeperMessage(voteText, sizeof(voteText), special ? "vote.save.native.special" : "vote.save.native.manual", special ? "保存特殊记录点？" : "保存手动记录点？");
+		vote.SetTitle("%s", voteText);
+		FormatKeeperMessage(voteText, sizeof(voteText), "vote.save.native.details", "通过后将保存当前章节和在场玩家状态。");
+		vote.SetDisplayText("%s", voteText);
 		vote.SetInfo("checkpoint_save");
 		if (!vote.DisplayVote(clients, count, g_CvarVoteDuration.IntValue))
 		{
 			g_RestoreVoteInProgress = false;
-			ReplyToCommand(initiator, "[存档] NativeVotes 没有接受这次投票，请稍后重试。");
+			SendKeeperMessage(initiator, true, "command.vote.native_failed", "{prefix}NativeVotes 没有接受这次投票，请稍后重试。");
 		}
 		return;
 	}
@@ -262,15 +268,15 @@ void StartCheckpointSaveVote(int initiator, bool special)
 		return;
 	}
 	Menu voteMenu = new Menu(Menu_RestoreVote);
-	voteMenu.SetTitle(special ? "保存特殊记录点？" : "保存手动记录点？");
-	voteMenu.AddItem("yes", "赞成保存");
-	voteMenu.AddItem("no", "反对保存");
+	SetKeeperMenuTitle(voteMenu, special ? "vote.save.menu.special" : "vote.save.menu.manual", special ? "保存特殊记录点？" : "保存手动记录点？");
+	AddKeeperMenuItem(voteMenu, "yes", "vote.save.yes", "赞成保存");
+	AddKeeperMenuItem(voteMenu, "no", "vote.save.no", "反对保存");
 	voteMenu.ExitButton = false;
 	if (!DisplaySurvivorVote(voteMenu))
 	{
 		delete voteMenu;
 		g_RestoreVoteInProgress = false;
-		ReplyToCommand(initiator, "[存档] 无法发起菜单投票，请稍后重试。");
+		SendKeeperMessage(initiator, true, "command.vote.menu_failed", "{prefix}无法发起菜单投票，请稍后再试。");
 	}
 }
 
@@ -298,15 +304,15 @@ void CompleteAcceptedVote()
 		int initiator = GetClientOfUserId(g_VoteSaveInitiator);
 		if (!IsHumanClient(initiator) || (!g_VoteSaveSpecial && !g_CvarPlayerSaveVote.BoolValue))
 		{
-			PrintToChatAll("\x04[存档]\x01发起人已离开或保存投票已关闭，本次保存取消。");
+			SendKeeperMessage(0, false, "chat.vote.save_cancelled", "{prefix}发起人已离开或保存投票已关闭，本次保存取消。");
 			return;
 		}
 		int flags = SNAPSHOT_FLAG_ADMIN | (g_VoteSaveSpecial ? SNAPSHOT_FLAG_SPECIAL : 0);
-		PrintToChatAll("\x04[存档]\x01保存记录点投票通过，正在写入数据库。");
+		SendKeeperMessage(0, false, "chat.vote.save_passed", "{prefix}保存记录点投票通过，正在写入数据库。");
 		CreateRecordPoint(flags, 0, initiator);
 		return;
 	}
-	PrintToChatAll("\x04[存档]\x01恢复投票通过。正在准备地图切换。");
+	SendKeeperMessage(0, false, "chat.vote.restore_passed", "{prefix}恢复投票通过。正在准备地图切换。");
 	StartRestore(g_VoteMatchId, g_VoteMap, GetClientOfUserId(g_VoteInitiator), g_VoteSequence);
 }
 
@@ -314,18 +320,18 @@ void StartRescueVote(int initiator)
 {
 	if (!g_CvarEnabled.BoolValue || !IsSupportedGameMode() || GetFeatureStatus(FeatureType_Native, "L4D_RestartScenarioFromVote") != FeatureStatus_Available)
 	{
-		ReplyToCommand(initiator, "[存档] 当前无法重开章节，请检查游戏模式、插件开关和 Left 4 DHooks。");
+		SendKeeperMessage(initiator, true, "command.rescue.unavailable", "{prefix}当前无法重开章节，请检查游戏模式、插件开关和 Left 4 DHooks。");
 		return;
 	}
 	if (g_RestoreVoteInProgress || g_RestoreInProgress || g_RescuePending || (!IsNativeVoteMode() && IsVoteInProgress()))
 	{
-		ReplyToCommand(initiator, "[存档] 已经有一场投票正在进行。");
+		SendKeeperMessage(initiator, true, "command.vote.busy", "{prefix}已经有一场投票正在进行。");
 		return;
 	}
 	if (g_LastRescueVoteAt > 0 && GetTime() - g_LastRescueVoteAt < g_CvarRescueVoteCooldown.IntValue)
 	{
 		int remaining = g_CvarRescueVoteCooldown.IntValue - (GetTime() - g_LastRescueVoteAt);
-		ReplyToCommand(initiator, "[存档] 救援投票还在冷却中，请等待 %d 秒。", remaining);
+		SendKeeperMessage(initiator, true, "command.rescue.cooldown", "{prefix}救援投票还在冷却中，请等待 {seconds:%d} 秒。", remaining);
 		return;
 	}
 
@@ -336,7 +342,7 @@ void StartRescueVote(int initiator)
 		if (GetFeatureStatus(FeatureType_Native, "L4D2NativeVote_IsAllowNewVote") != FeatureStatus_Available || !L4D2NativeVote_IsAllowNewVote())
 		{
 			g_RestoreVoteInProgress = false;
-			ReplyToCommand(initiator, "[存档] NativeVotes 当前不可用或有其他投票正在进行，请稍后重试。");
+			SendKeeperMessage(initiator, true, "command.vote.native_busy", "{prefix}NativeVotes 当前不可用或有其他投票正在进行，请稍后重试。");
 			return;
 		}
 		int clients[MAXPLAYERS];
@@ -353,13 +359,16 @@ void StartRescueVote(int initiator)
 		}
 		L4D2NativeVote vote = L4D2NativeVote(NativeVote_Handler);
 		vote.Initiator = initiator;
-		vote.SetTitle("是否重开当前章节？");
-		vote.SetDisplayText("从起始安全屋重新开始，重置本章进度。");
+		char voteText[256];
+		FormatKeeperMessage(voteText, sizeof(voteText), "vote.rescue.native.title", "是否重开当前章节？");
+		vote.SetTitle("%s", voteText);
+		FormatKeeperMessage(voteText, sizeof(voteText), "vote.rescue.native.details", "从起始安全屋重新开始，重置本章进度。");
+		vote.SetDisplayText("%s", voteText);
 		vote.SetInfo("checkpoint_rescue");
 		if (!vote.DisplayVote(clients, count, g_CvarVoteDuration.IntValue))
 		{
 			g_RestoreVoteInProgress = false;
-			ReplyToCommand(initiator, "[存档] NativeVotes 没有接受这次投票，请稍后重试。");
+			SendKeeperMessage(initiator, true, "command.vote.native_failed", "{prefix}NativeVotes 没有接受这次投票，请稍后重试。");
 		}
 		else
 		{
@@ -375,15 +384,15 @@ void StartRescueVote(int initiator)
 		return;
 	}
 	Menu voteMenu = new Menu(Menu_RestoreVote);
-	voteMenu.SetTitle("重开当前章节，重置本章进度？");
-	voteMenu.AddItem("yes", "赞成救援");
-	voteMenu.AddItem("no", "反对救援");
+	SetKeeperMenuTitle(voteMenu, "vote.rescue.menu.title", "重开当前章节，重置本章进度？");
+	AddKeeperMenuItem(voteMenu, "yes", "vote.rescue.yes", "赞成救援");
+	AddKeeperMenuItem(voteMenu, "no", "vote.rescue.no", "反对救援");
 	voteMenu.ExitButton = false;
 	if (!DisplaySurvivorVote(voteMenu))
 	{
 		delete voteMenu;
 		g_RestoreVoteInProgress = false;
-		ReplyToCommand(initiator, "[存档] 无法发起菜单投票，请稍后再试。");
+		SendKeeperMessage(initiator, true, "command.vote.menu_failed", "{prefix}无法发起菜单投票，请稍后再试。");
 		return;
 	}
 	g_LastRescueVoteAt = GetTime();
@@ -398,15 +407,17 @@ public void NativeVote_Handler(L4D2NativeVote vote, VoteAction action, int param
 	if (vote.YesCount <= threshold)
 	{
 		vote.SetFail();
-		PrintToChatAll("\x04[存档]\x01投票未达到在场玩家多数。\x05同意 %d / 在场 %d", vote.YesCount, vote.PlayerCount);
+		SendKeeperMessage(0, false, "chat.vote.failed_counts", "{prefix}投票未达到在场玩家多数。同意 {yes_count:%d} / 在场 {player_count:%d}", vote.YesCount, vote.PlayerCount);
 		return;
 	}
+	char passText[128];
 	if (g_ActiveVoteAction == KeeperVoteRescue)
-		vote.SetPass("正在重开本章");
+		FormatKeeperMessage(passText, sizeof(passText), "vote.pass.rescue", "正在重开本章");
 	else if (g_ActiveVoteAction == KeeperVoteSave)
-		vote.SetPass("正在保存记录点");
+		FormatKeeperMessage(passText, sizeof(passText), "vote.pass.save", "正在保存记录点");
 	else
-		vote.SetPass("正在恢复记录");
+		FormatKeeperMessage(passText, sizeof(passText), "vote.pass.restore", "正在恢复记录");
+	vote.SetPass("%s", passText);
 	CompleteAcceptedVote();
 }
 
@@ -425,7 +436,7 @@ public int Menu_RestoreVote(Menu menu, MenuAction action, int param1, int param2
 		}
 		else
 		{
-			PrintToChatAll("\x04[存档]\x01投票未达到在场玩家多数。");
+			SendKeeperMessage(0, false, "chat.vote.failed", "{prefix}投票未达到在场玩家多数。");
 		}
 	}
 	else if (action == MenuAction_VoteCancel)

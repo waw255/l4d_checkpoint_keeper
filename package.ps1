@@ -10,6 +10,7 @@ $versionSource = Join-Path $projectRoot 'src/modules/state.inc'
 $changelogPath = Join-Path $projectRoot 'CHANGELOG.md'
 $pluginPath = Join-Path $projectRoot 'build/l4d_checkpoint_keeper.smx'
 $configPath = Join-Path $projectRoot 'configs/l4d_checkpoint_keeper.cfg'
+$messagesPath = Join-Path $projectRoot 'configs/cpk_messages.cfg'
 $outputPath = $null
 $stagingPath = $null
 
@@ -31,6 +32,9 @@ if (-not (Test-Path -LiteralPath $pluginPath -PathType Leaf)) {
 if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
     throw "The release config was not found at $configPath."
 }
+if (-not (Test-Path -LiteralPath $messagesPath -PathType Leaf)) {
+    throw "The player-message template file was not found at $messagesPath."
+}
 
 $outputDirectory = Join-Path $projectRoot 'build'
 New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
@@ -42,6 +46,7 @@ try {
     $payload = @(
         @{ Source = $pluginPath; Destination = 'addons/sourcemod/plugins/l4d_checkpoint_keeper.smx' },
         @{ Source = $configPath; Destination = 'cfg/sourcemod/l4d_checkpoint_keeper.cfg' },
+        @{ Source = $messagesPath; Destination = 'addons/sourcemod/configs/cpk_messages.cfg' },
         @{ Source = (Join-Path $projectRoot 'CHANGELOG.md'); Destination = 'CHANGELOG.md' },
         @{ Source = (Join-Path $projectRoot 'L4D2防崩溃数据丢失插件-设计文档.md'); Destination = 'L4D2防崩溃数据丢失插件-设计文档.md' },
         @{ Source = (Join-Path $projectRoot 'LICENSE'); Destination = 'LICENSE' },

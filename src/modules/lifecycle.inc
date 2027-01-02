@@ -21,6 +21,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int maxleng
 public void OnPluginStart()
 {
 	CreateConVars();
+	LoadKeeperMessages();
 	InitCampaignTotals();
 	AutoExecConfig(true, "l4d_checkpoint_keeper");
 	char chaptersTranslation[PLATFORM_MAX_PATH];
@@ -38,6 +39,7 @@ public void OnPluginStart()
 	RegAdminCmd("sm_ck_save", Command_Save, ADMFLAG_GENERIC, "立即保存当前对局");
 	RegAdminCmd("sm_ck_save_special", Command_SaveSpecial, ADMFLAG_GENERIC, "立即保存当前对局到特殊记录列表");
 	RegAdminCmd("sm_ck_world", Command_WorldPreview, ADMFLAG_GENERIC, "预览当前可保存的地图机关，不写入记录点");
+	RegAdminCmd("sm_ck_messages_reload", Command_ReloadKeeperMessages, ADMFLAG_CONFIG, "重载 CPK 玩家消息模板");
 	RegAdminCmd("sm_ck_force_restore", Command_ForceRestore, ADMFLAG_GENERIC, "管理员强制恢复历史对局");
 	RegAdminCmd("sm_ck_delete", Command_Delete, ADMFLAG_GENERIC, "删除历史对局");
 	RegAdminCmd("sm_ck_crash", Command_Crash, ADMFLAG_ROOT, "崩溃测试。仅 Root 管理员可用，执行后服务端进程立即退出");
@@ -106,24 +108,6 @@ public void OnPluginStart()
 	HookEntityOutput("func_rot_button", "OnUseLocked", OnObservedMapOutput);
 	HookEntityOutput("func_rot_button", "OnIn", OnObservedMapOutput);
 	HookEntityOutput("func_rot_button", "OnOut", OnObservedMapOutput);
-	HookEntityOutput("func_door", "OnOpen", OnObservedMapOutput);
-	HookEntityOutput("func_door", "OnClose", OnObservedMapOutput);
-	HookEntityOutput("func_door", "OnFullyOpen", OnObservedMapOutput);
-	HookEntityOutput("func_door", "OnFullyClosed", OnObservedMapOutput);
-	HookEntityOutput("func_door", "OnBlockedOpening", OnObservedMapOutput);
-	HookEntityOutput("func_door", "OnBlockedClosing", OnObservedMapOutput);
-	HookEntityOutput("func_door_rotating", "OnOpen", OnObservedMapOutput);
-	HookEntityOutput("func_door_rotating", "OnClose", OnObservedMapOutput);
-	HookEntityOutput("func_door_rotating", "OnFullyOpen", OnObservedMapOutput);
-	HookEntityOutput("func_door_rotating", "OnFullyClosed", OnObservedMapOutput);
-	HookEntityOutput("func_door_rotating", "OnBlockedOpening", OnObservedMapOutput);
-	HookEntityOutput("func_door_rotating", "OnBlockedClosing", OnObservedMapOutput);
-	HookEntityOutput("prop_door_rotating", "OnOpen", OnObservedMapOutput);
-	HookEntityOutput("prop_door_rotating", "OnClose", OnObservedMapOutput);
-	HookEntityOutput("prop_door_rotating", "OnFullyOpen", OnObservedMapOutput);
-	HookEntityOutput("prop_door_rotating", "OnFullyClosed", OnObservedMapOutput);
-	HookEntityOutput("prop_door_rotating", "OnBlockedOpening", OnObservedMapOutput);
-	HookEntityOutput("prop_door_rotating", "OnBlockedClosing", OnObservedMapOutput);
 	HookEntityOutput("func_movelinear", "OnFullyOpen", OnObservedMapOutput);
 	HookEntityOutput("func_movelinear", "OnFullyClosed", OnObservedMapOutput);
 	HookEvent("infected_hurt", Event_InfectedHurt, EventHookMode_Post);
@@ -313,6 +297,8 @@ public void OnPluginEnd()
 	EndRestoreProtection(false);
 	PersistMissionClock();
 	FlushAllStatistics();
+	delete g_KeeperMessageOverrides;
+	delete g_KeeperValidatedTemplateResults;
 }
 
 public void OnClientPutInServer(int client)

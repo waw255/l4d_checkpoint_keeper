@@ -84,7 +84,7 @@ bool CanConfirmRestore(int client)
 		return true;
 	if (g_MenuIntent[client] == 1 && CheckCommandAccess(client, "sm_ck_force_restore", ADMFLAG_GENERIC))
 		return true;
-	PrintToChat(client, "\x04[存档]\x01没有直接恢复权限。");
+	SendKeeperMessage(client, false, "chat.restore.permission", "{prefix}没有直接恢复权限。");
 	return false;
 }
 
@@ -95,7 +95,7 @@ void ShowRestoreConfirmation(int client)
 	RestorePreview point;
 	if (!ReadRestorePreview(client, point))
 	{
-		PrintToChat(client, "\x04[存档]\x01该记录点已清理或没有在场玩家快照，请重新选择。");
+		SendKeeperMessage(client, false, "chat.restore.point_unavailable", "{prefix}该记录点已清理或没有在场玩家快照，请重新选择。");
 		ReturnToCheckpointList(client);
 		return;
 	}
@@ -106,7 +106,7 @@ void ShowRestoreConfirmation(int client)
 	FormatTime(date, sizeof(date), "%Y-%m-%d | %H:%M:%S", point.timestamp);
 	// Keep the title below the radio menu's byte limit. Longer rosters
 	// are available in a separate paginated list.
-	Format(title, sizeof(title), "确认恢复对局 #%d | 记录点 #%d\n%s | 第%d章 | %s\n%s | %s\n僵尸 %d | 特感 %d | Tank %d | Witch %d\n当时%d人  ",
+	FormatKeeperMessage(title, sizeof(title), "menu.restore.title", "确认恢复对局 #{match_id:%d} | 记录点 #{sequence:%d}\n{campaign:%s} | 第{chapter:%d}章 | {map:%s}\n{route:%s} | {saved_at:%s}\n僵尸 {zombie_count:%d} | 特感 {special_count:%d} | Tank {tank_count:%d} | Witch {witch_count:%d}\n当时{player_count:%d}人  ",
 		point.matchId, point.sequence, campaign, point.chapter, map, route, date,
 		point.common, point.special, point.tanks, point.witches, point.players);
 	int space = sizeof(title) - strlen(title);
@@ -120,10 +120,10 @@ void ShowRestoreConfirmation(int client)
 
 	Menu menu = new Menu(Menu_ConfirmRestore);
 	menu.SetTitle("%s", title);
-	menu.AddItem("confirm", g_MenuIntent[client] == 1 ? "确认直接恢复（跳过投票）" : "确认发起恢复投票");
+	AddKeeperMenuItem(menu, "confirm", g_MenuIntent[client] == 1 ? "menu.restore.confirm_force" : "menu.restore.confirm_vote", g_MenuIntent[client] == 1 ? "确认直接恢复（跳过投票）" : "确认发起恢复投票");
 	if (!StrEqual(point.names, names) || point.players > 1 || StrContains(names, "…") != -1)
-		menu.AddItem("players", "查看玩家名单");
-	menu.AddItem("cancel", "取消恢复");
+		AddKeeperMenuItem(menu, "players", "menu.restore.players", "查看玩家名单");
+	AddKeeperMenuItem(menu, "cancel", "menu.restore.cancel", "取消恢复");
 	menu.ExitBackButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -157,11 +157,11 @@ void ShowCheckpointNames(int client)
 	if (rows == null || rows.RowCount == 0)
 	{
 		delete rows;
-		PrintToChat(client, "\x04[存档]\x01该记录点的玩家名单已不可用。");
+		SendKeeperMessage(client, false, "chat.restore.names_unavailable", "{prefix}该记录点的玩家名单已不可用。");
 		return;
 	}
 	Menu menu = new Menu(Menu_CheckpointNames);
-	menu.SetTitle("记录点 #%d · 在场玩家（%d 人）", g_MenuSequence[client], rows.RowCount);
+	SetKeeperMenuTitle(menu, "menu.players.title", "记录点 #{sequence:%d} - 在场玩家（{player_count:%d} 人）", g_MenuSequence[client], rows.RowCount);
 	char raw[128], name[64];
 	while (rows.FetchRow())
 	{
@@ -189,17 +189,17 @@ void ConfirmCheckpoint(int client)
 	RestorePreview point;
 	if (!ReadRestorePreview(client, point))
 	{
-		PrintToChat(client, "\x04[存档]\x01该记录点已不可用，请重新选择。");
+		SendKeeperMessage(client, false, "chat.restore.point_expired", "{prefix}该记录点已不可用，请重新选择。");
 		ReturnToCheckpointList(client);
 		return;
 	}
 	if (g_RestoreVoteInProgress || g_RestoreInProgress || g_RescuePending)
 	{
-		PrintToChat(client, "\x04[存档]\x01已有投票或恢复正在进行，请稍后再试。");
+		SendKeeperMessage(client, false, "chat.restore.busy", "{prefix}已有投票或恢复正在进行，请稍后再试。");
 		return;
 	}
 	bool force = g_MenuIntent[client] == 1;
-	PrintMatchInfo(point.matchId, point.map, point.campaign, point.chapter, point.sequence, point.timestamp, point.players, point.names);
+	PrintMatchInfo(point.map, point.chapter, point.sequence, point.timestamp, point.players, point.names);
 	if (force)
 		StartRestore(point.matchId, point.map, client, point.sequence);
 	else

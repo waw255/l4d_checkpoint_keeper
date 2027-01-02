@@ -1,9 +1,6 @@
-// CBaseToggle uses AT_TOP=0, AT_BOTTOM=1, GOING_UP=2, GOING_DOWN=3.
-// Prop doors use CLOSED=0, OPENING=1, OPEN=2, CLOSING=3, AJAR=4.
+// Button toggle states use AT_TOP=0 and AT_BOTTOM=1.
 #define WORLD_AT_TOP 0
 #define WORLD_AT_BOTTOM 1
-#define WORLD_GOING_UP 2
-#define WORLD_GOING_DOWN 3
 
 bool ReadMechanismDisabled(int entity, int &value)
 {
@@ -92,25 +89,17 @@ bool CaptureMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 		ReadWorldVector(entity, "m_vecOrigin", row.origin);
 		ReadWorldVector(entity, "m_angRotation", row.angles);
 	}
-	if (kind == MechanismButton || kind == MechanismBrushDoor || kind == MechanismPropDoor)
+	if (kind == MechanismButton)
 	{
 		ReadWorldVector(entity, "m_vecOrigin", row.origin);
 		ReadWorldVector(entity, "m_angRotation", row.angles);
 		if (ReadWorldInt(entity, "m_bLocked", value))
 			row.Set(WorldPropLocked, value);
-		if (kind == MechanismPropDoor)
-		{
-			if (ReadWorldInt(entity, "m_eDoorState", value))
-				row.Set(WorldPropDoorState, value);
-		}
-		else if (ReadWorldInt(entity, "m_toggle_state", value))
+		if (ReadWorldInt(entity, "m_toggle_state", value))
 		{
 			row.Set(WorldPropToggleState, value);
-			if (kind == MechanismButton)
-			{
-				ReadWorldVector(entity, "m_vecOrigin", row.origin);
-				ReadWorldVector(entity, "m_angRotation", row.angles);
-			}
+			ReadWorldVector(entity, "m_vecOrigin", row.origin);
+			ReadWorldVector(entity, "m_angRotation", row.angles);
 		}
 	}
 	if (kind == MechanismSwitch || kind == MechanismBarrier || kind == MechanismCounter || kind == MechanismButton || kind == MechanismNav)
@@ -158,74 +147,6 @@ void SetMechanismLock(int entity, bool lock)
 	int current;
 	if (ReadWorldInt(entity, "m_bLocked", current) && (current != 0) != lock)
 		AcceptEntityInput(entity, lock ? "Lock" : "Unlock");
-}
-
-void RestoreDoorState(int entity, MechanismKind kind, SavedWorldEntity row)
-{
-	int current;
-	if (kind == MechanismBrushDoor && row.Has(WorldPropToggleState) && ReadWorldInt(entity, "m_toggle_state", current))
-	{
-		int target = row.properties[WorldPropToggleState];
-		if (target == WORLD_GOING_UP || target == WORLD_GOING_DOWN)
-		{
-			// Resume from a stable endpoint instead of leaving a door with a
-			// moving state but no engine movement callback after a chapter reload.
-			float first[3], second[3];
-			bool haveEnds = ReadWorldVector(entity, "m_vecPosition1", first)
-				&& ReadWorldVector(entity, "m_vecPosition2", second);
-			if (haveEnds)
-			{
-				row.origin = target == WORLD_GOING_UP ? second : first;
-				row.Set(WorldPropToggleState, target == WORLD_GOING_UP ? WORLD_AT_TOP : WORLD_AT_BOTTOM);
-			}
-			else
-				row.Set(WorldPropToggleState, target == WORLD_GOING_UP ? WORLD_AT_TOP : WORLD_AT_BOTTOM);
-			target = row.properties[WorldPropToggleState];
-		}
-		if (target == WORLD_AT_TOP || target == WORLD_AT_BOTTOM)
-		{
-			// Replaying Open/Close also fires map outputs and can toggle dependent
-			// doors a second time. Restore the recorded terminal state and transform
-			// without re-running the map's interaction graph.
-			WriteWorldInt(entity, "m_toggle_state", target);
-			TeleportSavedMechanismPosition(entity, row);
-			RestoreLinkedAreaPortals(entity, target == WORLD_AT_TOP);
-			DebugMessage("机关门 %d 状态 %d → %d，已恢复最终状态且未重放地图输出。", entity, current, target);
-		}
-	}
-	if (kind == MechanismPropDoor && row.Has(WorldPropDoorState) && ReadWorldInt(entity, "m_eDoorState", current))
-	{
-		int target = row.properties[WorldPropDoorState];
-		if (target >= 0 && target <= 4)
-		{
-			// Prop-door inputs emit OnOpen/OnClose immediately. Keep the model's
-			// saved angle and state without firing another map transition.
-			int stableTarget = target == 1 ? 2 : (target == 3 ? 0 : target);
-			WriteWorldInt(entity, "m_eDoorState", stableTarget);
-			TeleportSavedMechanismPosition(entity, row);
-			DebugMessage("实体门 %d 状态 %d → %d，已恢复最终状态且未重放地图输出。", entity, current, stableTarget);
-		}
-	}
-	if (IsValidEntity(entity) && row.Has(WorldPropLocked))
-		SetMechanismLock(entity, row.properties[WorldPropLocked] != 0);
-}
-
-void RestoreLinkedAreaPortals(int door, bool open)
-{
-	char doorName[128];
-	GetMechanismName(door, doorName, sizeof(doorName));
-	if (doorName[0] == '\0')
-		return;
-	int portal = -1;
-	char target[128];
-	while ((portal = FindEntityByClassname(portal, "func_areaportal")) != -1)
-	{
-		if (!HasEntProp(portal, Prop_Data, "m_target"))
-			continue;
-		GetEntPropString(portal, Prop_Data, "m_target", target, sizeof(target));
-		if (StrEqual(target, doorName))
-			AcceptEntityInput(portal, open ? "Open" : "Close");
-	}
 }
 
 void RestoreButtonState(int entity, SavedWorldEntity row)
@@ -304,22 +225,9 @@ bool HasSavedMechanismPosition(SavedWorldEntity row)
 	return FloatAbs(row.origin[0]) > 0.01 || FloatAbs(row.origin[1]) > 0.01 || FloatAbs(row.origin[2]) > 0.01;
 }
 
-void TeleportSavedMechanismPosition(int entity, SavedWorldEntity row)
-{
-	if (!HasSavedMechanismPosition(row))
-		return;
-	float stopped[3] = {0.0, 0.0, 0.0};
-	TeleportEntity(entity, row.origin, row.angles, stopped);
-}
-
 void RestoreMechanism(int entity, MechanismKind kind, SavedWorldEntity row)
 {
 	int value;
-	if (kind == MechanismBrushDoor || kind == MechanismPropDoor)
-	{
-		RestoreDoorState(entity, kind, row);
-		return;
-	}
 	if (kind == MechanismButton)
 		RestoreButtonState(entity, row);
 	if (kind == MechanismElevator || kind == MechanismLinear)

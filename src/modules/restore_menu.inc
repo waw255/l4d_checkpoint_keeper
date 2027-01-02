@@ -1,9 +1,9 @@
 void ShowCheckpointGroupMenu(int client, bool deletingPoints)
 {
 	Menu menu = new Menu(Menu_CheckpointGroup);
-	menu.SetTitle(deletingPoints ? "选择要删除的记录类型" : "选择要直接恢复的记录类型");
-	menu.AddItem(deletingPoints ? "delete_normal" : "force_normal", "普通记录点");
-	menu.AddItem(deletingPoints ? "delete_special" : "force_special", "特殊记录点");
+	SetKeeperMenuTitle(menu, deletingPoints ? "menu.group.delete" : "menu.group.restore", deletingPoints ? "选择要删除的记录类型" : "选择要直接恢复的记录类型");
+	AddKeeperMenuItem(menu, deletingPoints ? "delete_normal" : "force_normal", "menu.group.normal", "普通记录点");
+	AddKeeperMenuItem(menu, deletingPoints ? "delete_special" : "force_special", "menu.group.special", "特殊记录点");
 	menu.ExitBackButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -35,12 +35,12 @@ void ShowMatchMenu(int client, bool force, bool deleting, bool special = false, 
 {
 	if (special && g_CvarSpecialAdminOnly.BoolValue && !CheckCommandAccess(client, "sm_cpkk", ADMFLAG_GENERIC))
 	{
-		ReplyToCommand(client, "[存档] 特殊记录列表仅管理员可用。");
+		SendKeeperMessage(client, true, "chat.restore.no_special_permission", "{prefix}特殊记录列表仅管理员可用。");
 		return;
 	}
 	if (!g_DatabaseReady)
 	{
-		ReplyToCommand(client, "[存档] 数据库尚未就绪。");
+		SendKeeperMessage(client, true, "chat.restore.database_not_ready", "{prefix}数据库尚未就绪。");
 		return;
 	}
 
@@ -56,12 +56,43 @@ void ShowMatchMenu(int client, bool force, bool deleting, bool special = false, 
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 	{
-		ReplyToCommand(client, "[存档] 读取历史对局失败，请查看服务器 error log。");
+		SendKeeperMessage(client, true, "chat.restore.matches_query_failed", "{prefix}读取历史对局失败，请查看服务器 error log。");
 		return;
 	}
 
 	Menu menu = new Menu(Menu_Matches);
-	menu.SetTitle(deleting ? "删除整场对局" : (deletingPoints ? (special ? "删除特殊记录" : "删除普通记录") : (special ? "选择特殊记录" : (force ? "选择战役（直接恢复）" : "选择战役（投票恢复）"))));
+	char titleKey[64], titleFallback[128];
+	if (deleting)
+	{
+		strcopy(titleKey, sizeof(titleKey), "menu.match.delete");
+		strcopy(titleFallback, sizeof(titleFallback), "删除整场对局");
+	}
+	else if (deletingPoints && special)
+	{
+		strcopy(titleKey, sizeof(titleKey), "menu.match.delete_special");
+		strcopy(titleFallback, sizeof(titleFallback), "删除特殊记录");
+	}
+	else if (deletingPoints)
+	{
+		strcopy(titleKey, sizeof(titleKey), "menu.match.delete_normal");
+		strcopy(titleFallback, sizeof(titleFallback), "删除普通记录");
+	}
+	else if (special)
+	{
+		strcopy(titleKey, sizeof(titleKey), "menu.match.special");
+		strcopy(titleFallback, sizeof(titleFallback), "选择特殊记录");
+	}
+	else if (force)
+	{
+		strcopy(titleKey, sizeof(titleKey), "menu.match.force");
+		strcopy(titleFallback, sizeof(titleFallback), "选择战役（直接恢复）");
+	}
+	else
+	{
+		strcopy(titleKey, sizeof(titleKey), "menu.match.vote");
+		strcopy(titleFallback, sizeof(titleFallback), "选择战役（投票恢复）");
+	}
+	SetKeeperMenuTitle(menu, titleKey, titleFallback);
 	char info[16];
 	char map[64];
 	char campaign[192], shortName[52];
@@ -78,7 +109,7 @@ void ShowMatchMenu(int client, bool force, bool deleting, bool special = false, 
 		IntToString(matchId, info, sizeof(info));
 		GetCampaignTitle(client, map, campaign, sizeof(campaign));
 		ShortMenuText(campaign, shortName, sizeof(shortName), 16);
-		Format(display, sizeof(display), "%s | %s | 总%d点 | #%d", shortName, age, count, matchId);
+		FormatKeeperMessage(display, sizeof(display), "menu.match.item", "{name:%s} | {age:%s} | 总{point_count:%d}点 | #{match_id:%d}", shortName, age, count, matchId);
 		if ((deleting && result.FetchInt(4) != 0) || (deletingPoints && result.FetchInt(4) != 0))
 			menu.AddItem(info, display, ITEMDRAW_DISABLED);
 		else
@@ -88,7 +119,7 @@ void ShowMatchMenu(int client, bool force, bool deleting, bool special = false, 
 	if (menu.ItemCount == 0)
 	{
 		delete menu;
-		ReplyToCommand(client, "[存档] 目前没有可用的历史对局。");
+		SendKeeperMessage(client, true, "menu.match.empty", "{prefix}目前没有可用的历史对局。");
 		return;
 	}
 
@@ -127,12 +158,12 @@ void ShowDeleteChapterMenu(int client, int matchId, bool special)
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 	{
-		ReplyToCommand(client, "[存档] 读取记录章节失败。");
+		SendKeeperMessage(client, true, "chat.restore.chapters_query_failed", "{prefix}读取记录章节失败。");
 		return;
 	}
 
 	Menu menu = new Menu(Menu_DeleteChapters);
-	menu.SetTitle(special ? "删除特殊记录章节" : "删除普通记录章节");
+	SetKeeperMenuTitle(menu, special ? "menu.chapter.delete_special" : "menu.chapter.delete_normal", special ? "删除特殊记录章节" : "删除普通记录章节");
 	char map[64], chapterText[16], info[96], display[192];
 	while (result.FetchRow())
 	{
@@ -141,14 +172,14 @@ void ShowDeleteChapterMenu(int client, int matchId, bool special)
 		int count = result.FetchInt(2);
 		IntToString(chapter, chapterText, sizeof(chapterText));
 		Format(info, sizeof(info), "%s|%s", chapterText, map);
-		Format(display, sizeof(display), "%s | 第%d章 | 总%d点", map, chapter, count);
+		FormatKeeperMessage(display, sizeof(display), "menu.chapter.item", "{map:%s} | 第{chapter:%d}章 | 总{point_count:%d}点", map, chapter, count);
 		menu.AddItem(info, display);
 	}
 	result.Close();
 	if (menu.ItemCount == 0)
 	{
 		delete menu;
-		ReplyToCommand(client, "[存档] 该对局没有此类记录点。");
+		SendKeeperMessage(client, true, "chat.restore.no_typed_checkpoints", "{prefix}该对局没有此类记录点。");
 		return;
 	}
 
@@ -177,7 +208,7 @@ public int Menu_DeleteChapters(Menu menu, MenuAction action, int client, int ite
 	menu.GetItem(item, info, sizeof(info));
 	if (ExplodeString(info, "|", parts, sizeof(parts), sizeof(parts[])) != 2)
 	{
-		ReplyToCommand(client, "[存档] 章节标记无效，请重新打开删除菜单。");
+		SendKeeperMessage(client, true, "chat.restore.invalid_delete_chapter", "{prefix}章节标记无效，请重新打开删除菜单。");
 		return 0;
 	}
 	g_MenuChapter[client] = StringToInt(parts[0]);
@@ -194,14 +225,14 @@ void ShowDeleteCheckpointMenu(int client, int matchId, int chapter, const char[]
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 	{
-		ReplyToCommand(client, "[存档] 读取记录点失败。");
+		SendKeeperMessage(client, true, "chat.restore.points_query_failed", "{prefix}读取记录点失败。");
 		return;
 	}
 
 	Menu menu = new Menu(Menu_DeleteCheckpoints);
 	char shortMap[72], title[128];
 	ShortMenuText(map, shortMap, sizeof(shortMap), 22);
-	Format(title, sizeof(title), "%s - %s", special ? "删除特殊记录" : "删除普通记录", shortMap);
+	FormatKeeperMessage(title, sizeof(title), special ? "menu.checkpoint.title_special" : "menu.checkpoint.title", special ? "特殊记录 - {map:%s}" : "选择记录点 - {map:%s}", shortMap);
 	menu.SetTitle("%s", title);
 	char info[16], display[128], time[48], type[24];
 	while (result.FetchRow())
@@ -210,14 +241,14 @@ void ShowDeleteCheckpointMenu(int client, int matchId, int chapter, const char[]
 		FormatTime(time, sizeof(time), "%Y-%m-%d | %H:%M:%S", result.FetchInt(1));
 		GetCheckpointType(result.FetchInt(2), result.FetchInt(3), result.FetchInt(4) != 0, type, sizeof(type));
 		IntToString(sequence, info, sizeof(info));
-		Format(display, sizeof(display), "%s | %s | #%d", type, time, sequence);
+		FormatKeeperMessage(display, sizeof(display), "menu.checkpoint.item", "{type:%s} | {time:%s} | #{sequence:%d}", type, time, sequence);
 		menu.AddItem(info, display);
 	}
 	result.Close();
 	if (menu.ItemCount == 0)
 	{
 		delete menu;
-		ReplyToCommand(client, "[存档] 该章节没有此类记录点。");
+		SendKeeperMessage(client, true, "chat.restore.no_typed_points", "{prefix}该章节没有此类记录点。");
 		return;
 	}
 
@@ -254,9 +285,11 @@ public int Menu_DeleteCheckpoints(Menu menu, MenuAction action, int client, int 
 void ShowDeleteCheckpointConfirmation(int client)
 {
 	Menu menu = new Menu(Menu_DeleteCheckpointConfirm);
-	menu.SetTitle("删除%s记录点 #%d？", g_MenuSpecial[client] ? "特殊" : "普通", g_MenuSequence[client]);
-	menu.AddItem("confirm", "确认永久删除此记录点");
-	menu.AddItem("cancel", "返回记录点列表");
+	char type[32];
+	FormatKeeperMessage(type, sizeof(type), g_MenuSpecial[client] ? "menu.checkpoint.delete_special" : "menu.checkpoint.delete_normal", g_MenuSpecial[client] ? "特殊" : "普通");
+	SetKeeperMenuTitle(menu, "menu.checkpoint.delete_title", "删除{type:%s}记录点 #{sequence:%d}？", type, g_MenuSequence[client]);
+	AddKeeperMenuItem(menu, "confirm", "menu.checkpoint.delete_confirm", "确认永久删除此记录点");
+	AddKeeperMenuItem(menu, "cancel", "menu.checkpoint.delete_back", "返回记录点列表");
 	menu.ExitBackButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -285,17 +318,17 @@ public int Menu_DeleteCheckpointConfirm(Menu menu, MenuAction action, int client
 	}
 	if (!CheckCommandAccess(client, "sm_ck_delete", ADMFLAG_GENERIC))
 	{
-		ReplyToCommand(client, "[存档] 没有删除记录点的权限。");
+		SendKeeperMessage(client, true, "chat.restore.delete_permission", "{prefix}没有删除记录点的权限。");
 		return 0;
 	}
 	if (DeleteCheckpoint(g_MenuMatchId[client], g_MenuSequence[client], g_MenuSpecial[client]))
 	{
-		ReplyToCommand(client, "[存档] 已删除%s记录点 #%d。", g_MenuSpecial[client] ? "特殊" : "普通", g_MenuSequence[client]);
+		SendKeeperMessage(client, true, "chat.restore.checkpoint_deleted", "{prefix}已删除{type:%s}记录点 #{sequence:%d}。", g_MenuSpecial[client] ? "特殊" : "普通", g_MenuSequence[client]);
 		ShowMatchMenu(client, false, false, g_MenuSpecial[client], true);
 	}
 	else
 	{
-		ReplyToCommand(client, "[存档] 删除失败，可能该对局正在进行或记录点已不可用。");
+		SendKeeperMessage(client, true, "chat.restore.checkpoint_delete_failed", "{prefix}删除失败，可能该对局正在进行或记录点已不可用。");
 		ShowDeleteCheckpointMenu(client, g_MenuMatchId[client], g_MenuChapter[client], g_MenuChapterMap[client], g_MenuSpecial[client]);
 	}
 	return 0;
@@ -326,12 +359,12 @@ void ShowRestoreChapterMenu(int client, int matchId, bool force, bool special = 
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 	{
-		ReplyToCommand(client, "[存档] 读取该局章节失败。");
+		SendKeeperMessage(client, true, "chat.restore.match_chapters_query_failed", "{prefix}读取该局章节失败。");
 		return;
 	}
 
 	Menu menu = new Menu(Menu_RestoreChapters);
-	menu.SetTitle(special ? "特殊记录章节" : "选择章节");
+	SetKeeperMenuTitle(menu, special ? "menu.chapter.select_special" : "menu.chapter.select", special ? "特殊记录章节" : "选择章节");
 	char map[64];
 	char chapterText[16];
 	char info[96];
@@ -343,14 +376,14 @@ void ShowRestoreChapterMenu(int client, int matchId, bool force, bool special = 
 		int count = result.FetchInt(2);
 		IntToString(chapter, chapterText, sizeof(chapterText));
 		Format(info, sizeof(info), "%s|%s", chapterText, map);
-		Format(display, sizeof(display), "%s | 第%d章 | 总%d点", map, chapter, count);
+		FormatKeeperMessage(display, sizeof(display), "menu.chapter.item", "{map:%s} | 第{chapter:%d}章 | 总{point_count:%d}点", map, chapter, count);
 		menu.AddItem(info, display);
 	}
 	result.Close();
 	if (menu.ItemCount == 0)
 	{
 		delete menu;
-		ReplyToCommand(client, "[存档] 该对局没有可用章节。");
+		SendKeeperMessage(client, true, "chat.restore.no_chapters", "{prefix}该对局没有可用章节。");
 		return;
 	}
 
@@ -381,7 +414,7 @@ public int Menu_RestoreChapters(Menu menu, MenuAction action, int client, int it
 	menu.GetItem(item, info, sizeof(info));
 	if (ExplodeString(info, "|", parts, sizeof(parts), sizeof(parts[])) != 2)
 	{
-		ReplyToCommand(client, "[存档] 章节标记无效，请重新打开恢复菜单。");
+		SendKeeperMessage(client, true, "chat.restore.invalid_restore_chapter", "{prefix}章节标记无效，请重新打开恢复菜单。");
 		return 0;
 	}
 	ShowRestoreCheckpointMenu(client, g_MenuMatchId[client], StringToInt(parts[0]), parts[1], g_MenuIntent[client] == 1, g_MenuSpecial[client]);
@@ -397,7 +430,7 @@ void ShowRestoreCheckpointMenu(int client, int matchId, int chapter, const char[
 	DBResultSet result = SQL_Query(g_Database, query);
 	if (result == null)
 	{
-		ReplyToCommand(client, "[存档] 读取章节记录点失败。");
+		SendKeeperMessage(client, true, "chat.restore.chapter_points_query_failed", "{prefix}读取章节记录点失败。");
 		return;
 	}
 
@@ -407,7 +440,7 @@ void ShowRestoreCheckpointMenu(int client, int matchId, int chapter, const char[
 	char title[128];
 	// Keep the title ASCII punctuation only. Some SourceMod menu renderers
 	// replace the UTF-8 middle dot with a missing-glyph marker.
-	Format(title, sizeof(title), "%s - %s", special ? "特殊记录" : "选择记录点", shortMap);
+	FormatKeeperMessage(title, sizeof(title), special ? "menu.checkpoint.title_special" : "menu.checkpoint.title", special ? "特殊记录 - {map:%s}" : "选择记录点 - {map:%s}", shortMap);
 	menu.SetTitle("%s", title);
 	char info[16];
 	char display[192];
@@ -420,14 +453,14 @@ void ShowRestoreCheckpointMenu(int client, int matchId, int chapter, const char[
 		FormatRoutePercent(result.FetchInt(2), route, sizeof(route));
 		GetCheckpointType(result.FetchInt(3), result.FetchInt(4), result.FetchInt(5) != 0, type, sizeof(type));
 		IntToString(sequence, info, sizeof(info));
-		Format(display, sizeof(display), "%s | %s | %s", type, route, time);
+		FormatKeeperMessage(display, sizeof(display), "menu.checkpoint.item_route", "{type:%s} | {route:%s} | {time:%s}", type, route, time);
 		menu.AddItem(info, display);
 	}
 	result.Close();
 	if (menu.ItemCount == 0)
 	{
 		delete menu;
-		ReplyToCommand(client, "[存档] 该章节没有可用记录点。");
+		SendKeeperMessage(client, true, "chat.restore.no_checkpoints", "{prefix}该章节没有可用记录点。");
 		return;
 	}
 
@@ -466,25 +499,25 @@ public int Menu_RestoreCheckpoints(Menu menu, MenuAction action, int client, int
 void GetCheckpointType(int flags, int archiveTier, bool special, char[] output, int maxlength)
 {
 	if (special)
-		strcopy(output, maxlength, "手动保存");
+		FormatKeeperMessage(output, maxlength, "menu.checkpoint.type.manual", "手动保存");
 	else if (archiveTier == 1)
-		strcopy(output, maxlength, "归档保存");
+		FormatKeeperMessage(output, maxlength, "menu.checkpoint.type.archive", "归档保存");
 	else if ((flags & SNAPSHOT_FLAG_ADMIN) != 0)
-		strcopy(output, maxlength, "手动保存");
+		FormatKeeperMessage(output, maxlength, "menu.checkpoint.type.manual", "手动保存");
 	else if ((flags & SNAPSHOT_FLAG_SAFE_ROOM) != 0)
-		strcopy(output, maxlength, "触发保存");
+		FormatKeeperMessage(output, maxlength, "menu.checkpoint.type.trigger", "触发保存");
 	else
-		strcopy(output, maxlength, "自动保存");
+		FormatKeeperMessage(output, maxlength, "menu.checkpoint.type.auto", "自动保存");
 }
 
 void ShowDeleteConfirmation(int client, int matchId)
 {
 	Menu menu = new Menu(Menu_DeleteConfirm);
-	menu.SetTitle("删除对局 %d？此操作会删除该局所有记录点。", matchId);
+	SetKeeperMenuTitle(menu, "menu.confirm.match_delete", "删除对局 {match_id:%d}？此操作会删除该局所有记录点。", matchId);
 	char info[16];
 	IntToString(matchId, info, sizeof(info));
-	menu.AddItem(info, "确认永久删除");
-	menu.AddItem("cancel", "返回");
+	AddKeeperMenuItem(menu, info, "menu.confirm.delete", "确认永久删除");
+	AddKeeperMenuItem(menu, "cancel", "menu.confirm.back", "返回");
 	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -506,9 +539,9 @@ public int Menu_DeleteConfirm(Menu menu, MenuAction action, int client, int item
 	else if (matchId > 0 && CheckCommandAccess(client, "sm_ck_delete", ADMFLAG_GENERIC))
 	{
 		if (DeleteMatch(matchId))
-			ReplyToCommand(client, "[存档] 已删除对局 %d。", matchId);
+			SendKeeperMessage(client, true, "chat.restore.match_deleted", "{prefix}已删除对局 #{match_id:%d}。", matchId);
 		else
-			ReplyToCommand(client, "[存档] 删除对局失败。");
+			SendKeeperMessage(client, true, "chat.restore.match_delete_failed", "{prefix}删除对局失败。");
 	}
 	return 0;
 }
@@ -540,28 +573,10 @@ bool DeleteMatch(int matchId)
 	return SQL_FastQuery(g_Database, query);
 }
 
-void PrintMatchInfo(int matchId, const char[] map, const char[] campaign, int chapter, int sequence, int createdAt, int participantCount, const char[] participants)
+void PrintMatchInfo(const char[] map, int chapter, int sequence, int createdAt, int participantCount, const char[] participants)
 {
 	char date[64];
-	char time[64];
 	FormatTime(date, sizeof(date), "%Y-%m-%d", createdAt);
-	FormatTime(time, sizeof(time), "%H:%M:%S", createdAt);
-	char message[512];
-	g_CvarMatchInfoTemplate.GetString(message, sizeof(message));
-	ReplaceString(message, sizeof(message), "{map}", map, false);
-	ReplaceString(message, sizeof(message), "{campaign}", campaign, false);
-	char chapterText[16];
-	IntToString(chapter, chapterText, sizeof(chapterText));
-	ReplaceString(message, sizeof(message), "{chapter}", chapterText, false);
-	ReplaceString(message, sizeof(message), "{date}", date, false);
-	ReplaceString(message, sizeof(message), "{time}", time, false);
-	char countText[16];
-	IntToString(participantCount, countText, sizeof(countText));
-	ReplaceString(message, sizeof(message), "{player_count}", countText, false);
-	ReplaceString(message, sizeof(message), "{players}", participants, false);
-	char matchText[16];
-	IntToString(matchId, matchText, sizeof(matchText));
-	ReplaceString(message, sizeof(message), "{match_id}", matchText, false);
-	PrintToChatAll("\x04[存档]\x01%s", message);
-	PrintToChatAll("\x04[存档]\x01已选择第 %d 章的记录点 #%d。", chapter, sequence);
+	SendKeeperMessage(0, false, "chat.save.match_info", "{prefix}{map:%s} | {date:%s} | {player_count:%d} 人 | {players:%s}", map, date, participantCount, participants);
+	SendKeeperMessage(0, false, "chat.restore.selected", "{prefix}已选择第 {chapter:%d} 章的记录点 #{sequence:%d}。", chapter, sequence);
 }

@@ -95,12 +95,18 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 		strcopy(source, sizeof(source), requester >= 0 ? "手动" : "回档前");
 	else if (flags & SNAPSHOT_FLAG_SAFE_ROOM)
 		strcopy(source, sizeof(source), "安全屋");
-	if ((flags & SNAPSHOT_FLAG_SPECIAL) && !g_CvarSpecialSaveEnabled.BoolValue)
-		return RejectSnapshot(requester, flags, source, "特殊记录点功能已关闭。");
-	if ((flags & SNAPSHOT_FLAG_SPECIAL) && requester > 0 && !CheckCommandAccess(requester, "sm_ck_save_special", ADMFLAG_GENERIC))
-		return RejectSnapshot(requester, flags, source, "只有管理员可以创建特殊记录点。");
-
 	char reason[192];
+	if ((flags & SNAPSHOT_FLAG_SPECIAL) && !g_CvarSpecialSaveEnabled.BoolValue)
+	{
+		FormatKeeperMessage(reason, sizeof(reason), "save.reject.special_disabled", "特殊记录点功能已关闭。");
+		return RejectSnapshot(requester, flags, source, reason);
+	}
+	if ((flags & SNAPSHOT_FLAG_SPECIAL) && requester > 0 && !CheckCommandAccess(requester, "sm_ck_save_special", ADMFLAG_GENERIC))
+	{
+		FormatKeeperMessage(reason, sizeof(reason), "save.reject.special_permission", "只有管理员可以创建特殊记录点。");
+		return RejectSnapshot(requester, flags, source, reason);
+	}
+
 	GetSnapshotBlockReason(departing, reason, sizeof(reason));
 	if (reason[0] != '\0')
 		return RejectSnapshot(requester, flags, source, reason);
@@ -121,7 +127,8 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 	CaptureEntities();
 	if (g_SavedPlayerCount <= 0)
 	{
-		return RejectSnapshot(requester, flags, source, "没有可保存的真人幸存者，请检查 Steam 身份验证。");
+		FormatKeeperMessage(reason, sizeof(reason), "save.reject.no_human_survivors", "没有可保存的真人幸存者，请检查 Steam 身份验证。");
+		return RejectSnapshot(requester, flags, source, reason);
 	}
 	DebugMessage("记录点状态已捕获：玩家=%d，感染者及投掷效果实体=%d，共享补给=%d，地图机关=%d。", g_SavedPlayerCount, g_SavedEntityCount, g_SavedSharedSupplyCount, g_SavedWorldEntityCount);
 
@@ -133,14 +140,16 @@ bool CreateRecordPoint(int flags, int departing = 0, int requester = -1)
 		if (result != null)
 			result.Close();
 		LogError("无法为对局 %d 分配记录点编号。", g_CurrentMatchId);
-		return RejectSnapshot(requester, flags, source, "无法读取记录点编号，请查看服务器错误日志。");
+		FormatKeeperMessage(reason, sizeof(reason), "save.reject.sequence_query_failed", "无法读取记录点编号，请查看服务器错误日志。");
+		return RejectSnapshot(requester, flags, source, reason);
 	}
 	int sequence = result.FetchInt(0);
 	result.Close();
 	if (sequence <= 0)
 	{
 		LogError("对局 %d 已达到记录点序号上限，停止创建新记录点，保留现有记录。", g_CurrentMatchId);
-		return RejectSnapshot(requester, flags, source, "本局记录点编号已达上限。");
+		FormatKeeperMessage(reason, sizeof(reason), "save.reject.sequence_limit", "本局记录点编号已达上限。");
+		return RejectSnapshot(requester, flags, source, reason);
 	}
 	char route[32];
 	FormatRoutePercent(percent, route, sizeof(route));
@@ -458,11 +467,11 @@ public void OnSnapshotSuccess(Database database, any data, int numQueries, DBRes
 		g_SnapshotInFlight = false;
 	PrintToServer("[Checkpoint Keeper] 对局 %d 的记录点 #%d 已安全写入。", matchId, sequence);
 	DebugMessage("核心记录点事务成功：对局=%d，记录点=#%d。", matchId, sequence);
-	if (requesterId > 0 && !g_CvarDebug.BoolValue)
+	if (requesterId > 0)
 	{
 		int requester = GetClientOfUserId(requesterId);
 		if (requester > 0 && IsClientInGame(requester))
-			PrintToChat(requester, "\x04[存档]\x01已保存对局 #%d 的记录点 #%d。", matchId, sequence);
+			SendKeeperMessage(requester, false, "chat.save.success", "{prefix}已保存对局 #{match_id:%d} 的记录点 #{sequence:%d}。", matchId, sequence);
 	}
 
 }
@@ -492,13 +501,13 @@ public void OnSnapshotFailure(Database database, any data, int numQueries, const
 			strcopy(queryKind, sizeof(queryKind), "统计快照");
 	}
 	LogError("对局 %d 记录点 #%d 事务失败（查询 %d，%s）：%s", matchId, sequence, failIndex, queryKind, error);
-	PrintToChatAll("\x04[存档]\x01记录点没有写入成功，插件保留上一个可恢复记录。");
+	SendKeeperMessage(0, false, "chat.save.database_failed", "{prefix}记录点没有写入成功，插件保留上一个可恢复记录。");
 	DebugMessage("核心记录点事务失败：对局=%d，记录点=#%d，查询=%d（%s），错误=%s。", matchId, sequence, failIndex, queryKind, error);
-	if (requesterId > 0 && !g_CvarDebug.BoolValue)
+	if (requesterId > 0)
 	{
 		int requester = GetClientOfUserId(requesterId);
 		if (requester > 0 && IsClientInGame(requester))
-			PrintToChat(requester, "\x04[存档]\x01保存失败，SQLite 在%s写入失败，请查看服务器错误日志。", queryKind);
+			SendKeeperMessage(requester, false, "chat.save.query_failed", "{prefix}保存失败，SQLite 在{query_kind:%s}写入失败，请查看服务器错误日志。", queryKind);
 	}
 }
 

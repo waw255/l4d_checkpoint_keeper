@@ -32,13 +32,13 @@ void StartRestore(int matchId, const char[] map, int client, int sequence)
 	if (g_RestoreVoteInProgress)
 	{
 		if (IsHumanClient(client))
-			ReplyToCommand(client, "[存档] 当前有投票正在进行，请结束后再强制恢复。");
+			SendKeeperMessage(client, true, "command.restore.vote_busy", "{prefix}当前有投票正在进行，请结束后再强制恢复。");
 		return;
 	}
 	if (!IsSafeMapName(map))
 	{
 		LogError("拒绝恢复不安全的地图名称。对局=%d，记录点=%d。", matchId, sequence);
-		PrintToChatAll("\x04[存档]\x01目标地图名称无效，已取消恢复。\x01");
+		SendKeeperMessage(0, false, "chat.restore.map_invalid", "{prefix}目标地图名称无效，已取消恢复。");
 		return;
 	}
 	// A point can be archived while the vote is running. Check it before
@@ -51,7 +51,7 @@ void StartRestore(int matchId, const char[] map, int client, int sequence)
 	delete target;
 	if (!available)
 	{
-		PrintToChatAll("\x04[存档]\x01目标记录点已不可用，恢复已取消，请重新选择。");
+		SendKeeperMessage(0, false, "chat.restore.point_invalid", "{prefix}目标记录点已不可用，恢复已取消，请重新选择。");
 		return;
 	}
 	strcopy(g_RestoreMap, sizeof(g_RestoreMap), map);
@@ -79,25 +79,25 @@ void StartRestore(int matchId, const char[] map, int client, int sequence)
 	bool sameMap = StrEqual(map, g_CurrentMap, false);
 	if (!sameMap)
 	{
-		PrintToChatAll("\x04[存档]\x01正在切换到历史地图 \x05%s\x01。", map);
+		SendKeeperMessage(0, false, "chat.restore.switching_map", "{prefix}正在切换到历史地图 {map:%s}。", map);
 		g_SuppressReconnectRestore = true;
 		g_ChapterTransitionRestoreBlock = true;
 		g_CurrentMatchId = 0;
 		ServerCommand("changelevel %s", map);
 		if (IsHumanClient(client))
-			ReplyToCommand(client, "[存档] 已提交历史恢复请求，地图加载完成后应用记录点。");
+			SendKeeperMessage(client, true, "chat.restore.requested", "{prefix}已提交历史恢复请求，地图加载完成后应用记录点。");
 		return;
 	}
 	// Reinitialise the map before a same-chapter restore. This lets the map's
 	// own outputs recreate buttons, clips, nav blockers and one-shot logic in
 	// a known baseline before the saved transitions are replayed.
-	PrintToChatAll("\x04[存档]\x01正在重载本章并重新模拟机关状态。\x01");
+	SendKeeperMessage(0, false, "chat.restore.reloading_map", "{prefix}正在重载本章并重新模拟机关状态。");
 	g_SuppressReconnectRestore = true;
 	g_ChapterTransitionRestoreBlock = true;
 	g_CurrentMatchId = 0;
 	ServerCommand("changelevel %s", map);
 	if (IsHumanClient(client))
-		ReplyToCommand(client, "[存档] 已提交历史恢复请求，地图重载完成后应用记录点。");
+		SendKeeperMessage(client, true, "chat.restore.reloaded", "{prefix}已提交历史恢复请求，地图重载完成后应用记录点。");
 	return;
 }
 
@@ -392,7 +392,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 		ClearPendingRestore();
 		g_RestoreIntroPending = false;
 		g_RestoreInProgress = false;
-		PrintToChatAll("\x04[存档]\x01记录点 #%d 的玩家数据无法读取，已取消恢复。", sequence);
+			SendKeeperMessage(0, false, "chat.restore.player_data_failed", "{prefix}记录点 #{sequence:%d} 的玩家数据无法读取，已取消恢复。", sequence);
 		return;
 	}
 	RestorePlayerStates(players);
@@ -402,7 +402,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 		ClearPendingRestore();
 		g_RestoreIntroPending = false;
 		g_RestoreInProgress = false;
-		PrintToChatAll("\x04[存档]\x01当前在线玩家不在记录点中，已取消恢复。");
+		SendKeeperMessage(0, false, "chat.restore.no_online_player", "{prefix}当前在线玩家不在记录点中，已取消恢复。");
 		return;
 	}
 	ResetReconnectCache();
@@ -447,7 +447,7 @@ void ApplyLatestCheckpoint(int matchId, int requestedSequence)
 	g_RestoreInProgress = false;
 	LiftRestoredSurvivors();
 	StartRestoreProtection();
-	PrintToChatAll("\x04[存档]\x01已恢复对局 \x05%d\x01 的记录点 #%d。", matchId, sequence);
+	SendKeeperMessage(0, false, "chat.restore.success", "{prefix}已恢复对局 #{match_id:%d} 的记录点 #{sequence:%d}。", matchId, sequence);
 }
 
 void ScheduleRestoreReapply(int matchId, int sequence)
@@ -519,7 +519,6 @@ public Action Timer_RestoreReapply(Handle timer, any token)
 	DebugMessage("记录点 #%d 已完成延迟机关和感染者复核。", sequence);
 	return Plugin_Stop;
 }
-
 void SchedulePinnedPlayerRestore(int matchId, int sequence, float delay)
 {
 	int token = ++g_RestorePinToken;
@@ -789,7 +788,7 @@ void PlaceRestoredPlayers()
 		float start[3];
 		if (!GetStartingSafeRoomPosition(start))
 		{
-			PrintToChatAll("\x04[存档]\x01无法确认本章起始安全屋，保留游戏当前位置。");
+			SendKeeperMessage(0, false, "chat.restore.start_room_missing", "{prefix}无法确认本章起始安全屋，保留游戏当前位置。");
 			return;
 		}
 		Address area = view_as<Address>(L4D_GetNearestNavArea(start, 180.0, false, false, true, 2));

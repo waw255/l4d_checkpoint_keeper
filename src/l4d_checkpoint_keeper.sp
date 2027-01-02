@@ -4,6 +4,7 @@
 #include <sourcemod>
 #include <sdktools>
 #include <sdkhooks>
+#include <colors>
 #include <left4dhooks>
 #include <l4d2_nativevote>
 #include "modules/state.inc"
@@ -18,6 +19,7 @@ public Plugin myinfo =
 };
 
 #include "modules/config.inc"
+#include "modules/messages.inc"
 #include "modules/lifecycle.inc"
 #include "modules/debug.inc"
 #include "modules/game_stats.inc"

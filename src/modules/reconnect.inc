@@ -143,7 +143,7 @@ public Action Timer_RestoreReconnect(Handle timer, any userid)
 		g_ReconnectPending[client] = false;
 		if (IsPlayerAlive(client))
 			ForcePlayerSuicide(client);
-		PrintToChat(client, "\x04[存档]\x01掉线策略要求你以死亡状态继续本局。\x01");
+		SendKeeperMessage(client, false, "chat.reconnect.death_policy", "{prefix}掉线策略要求你以死亡状态继续本局。");
 		return Plugin_Stop;
 	}
 	if (!g_CvarReconnectRestore.BoolValue)
@@ -154,7 +154,7 @@ public Action Timer_RestoreReconnect(Handle timer, any userid)
 	if (TryRestoreCachedPlayer(client, g_CurrentMatchId, steamid))
 	{
 		g_ReconnectPending[client] = false;
-		PrintToChat(client, "\x04[存档]\x01已从内存恢复你在本局的个人状态。");
+		SendKeeperMessage(client, false, "chat.reconnect.memory_restored", "{prefix}已从内存恢复你在本局的个人状态。");
 		return Plugin_Stop;
 	}
 	// Keep automatic reconnect scoped to live in-memory state while the
@@ -219,7 +219,7 @@ bool RestoreSinglePlayer(int client, int matchId, int sequence)
 	bool restored = RestoreSinglePlayerRow(client, result);
 	result.Close();
 	if (restored && g_CvarReconnectCrossChapter.BoolValue)
-		PrintToChat(client, "\x04[存档]\x01已恢复你在最近一个正式记录点的状态。");
+		SendKeeperMessage(client, false, "chat.reconnect.checkpoint_restored", "{prefix}已恢复你在最近一个正式记录点的状态。");
 	return restored;
 }
 
@@ -333,7 +333,7 @@ bool ApplyReconnectPlayer(int client, SavedPlayer player)
 	if (!IsPlayerAlive(client))
 	{
 		RestoreGameStatistics(client, player.gameStats);
-		PrintToChat(client, "\x04[存档]\x01恢复个人状态时玩家已死亡，本局保留当前死亡状态。\x01");
+		SendKeeperMessage(client, false, "chat.reconnect.already_dead", "{prefix}恢复个人状态时玩家已死亡，本局保留当前死亡状态。");
 		return true;
 	}
 	SetEntProp(client, Prop_Send, "m_currentReviveCount", player.incapCount);

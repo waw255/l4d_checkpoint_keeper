@@ -11,6 +11,7 @@
 - 提供普通记录点和独立特殊记录点列表。玩家可发起恢复投票，管理员可直接恢复或删除记录。
 - 恢复前显示战役、章节、进度、玩家和感染者信息。锁定模式默认不暂停游戏，可配置启用原生暂停；也可选择安全区或无保护。
 - 通过 `!cpk` 打开玩家菜单，通过 `!cpkk` 打开管理员菜单。
+- 使用独立的 `cpk_messages.cfg` 自定义插件提示、菜单和投票文本，聊天模板可使用内置颜色标记，管理员可用 `!ck_messages_reload` 即时重载。
 
 恢复内容受游戏原生状态、地图脚本、导航网格和其他插件影响。特感控制关系、投掷物、酸液与通用机关会尽力重建，不能保证每张地图都完全一致。见[技术细节](docs/技术细节.md)。
 
@@ -34,6 +35,8 @@
 
 将 `build/l4d_checkpoint_keeper.smx` 复制到 `left4dead2/addons/sourcemod/plugins/`，将 `configs/l4d_checkpoint_keeper.cfg` 复制到 `left4dead2/cfg/sourcemod/`。首次加载会在 SourceMod 配置目录生成配置文件。
 
+将 `configs/cpk_messages.cfg` 复制到 `left4dead2/addons/sourcemod/configs/`。修改消息模板后，具有配置权限的管理员执行 `!ck_messages_reload` 即可立即生效。动态字段可用 `{match_id}`、`{sequence}` 等命名占位符并自由调换顺序。聊天颜色只支持 `{default}`、`{green}` 和 `{olive}` 三种稳定标记。游戏聊天使用内建颜色，不能指定 RGB。菜单会移除颜色标记。
+
 ## 常用命令
 
 | 命令 | 权限 | 说明 |
@@ -47,6 +50,7 @@
 | `!ck_force_restore` | 管理员 | 选择记录并直接恢复。 |
 | `!ck_delete` | 管理员 | 管理普通记录点。 |
 | `!ck_world` | 管理员 | 预览受支持的机关快照信息。 |
+| `!ck_messages_reload` | 具有配置权限的管理员 | 重载 `cpk_messages.cfg` 中的玩家可见消息模板。 |
 
 `!ck_crash` 是仅限 Root 管理员的真实服务端崩溃命令，只用于可重启的测试环境。
 

@@ -150,18 +150,18 @@ void ShortMenuText(const char[] source, char[] output, int maxlength, int limit)
 	}
 	TrimString(output);
 	if (output[0] == '\0')
-		strcopy(output, maxlength, "未命名");
+		FormatKeeperMessage(output, maxlength, "menu.item.unnamed", "未命名");
 }
 
 void FormatMatchAge(int timestamp, int now, char[] output, int maxlength)
 {
 	int age = timestamp > 0 && timestamp < now ? now - timestamp : 0;
 	if (age < 60)
-		Format(output, maxlength, "%d秒前", age);
+		FormatKeeperMessage(output, maxlength, "menu.age.seconds", "{value:%d}秒前", age);
 	else if (age < 3600)
-		Format(output, maxlength, "%d分钟前", age / 60);
+		FormatKeeperMessage(output, maxlength, "menu.age.minutes", "{value:%d}分钟前", age / 60);
 	else if (age < 86400)
-		Format(output, maxlength, "%d小时前", age / 3600);
+		FormatKeeperMessage(output, maxlength, "menu.age.hours", "{value:%d}小时前", age / 3600);
 	else
 	{
 		// Count completed calendar months, including month-end anniversaries.
@@ -186,10 +186,10 @@ void FormatMatchAge(int timestamp, int now, char[] output, int maxlength)
 		if (b % 100 < day || (b % 100 == day && remainder > 0))
 			months--;
 		if (months >= 12)
-			Format(output, maxlength, "%d年前", months / 12);
+			FormatKeeperMessage(output, maxlength, "menu.age.years", "{value:%d}年前", months / 12);
 		else if (months > 0)
-			Format(output, maxlength, "%d月前", months);
+			FormatKeeperMessage(output, maxlength, "menu.age.months", "{value:%d}月前", months);
 		else
-			Format(output, maxlength, "%d天前", age / 86400);
+			FormatKeeperMessage(output, maxlength, "menu.age.days", "{value:%d}天前", age / 86400);
 	}
 }
